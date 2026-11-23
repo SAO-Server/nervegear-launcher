@@ -131,10 +131,10 @@ class SaoHandoff2Test {
 
             public void close() { events.add("close"); }
         });
-        life.begin(SaoData.LauncherBehavior.HIDE); life.started();
+        life.begin(SaoData.LauncherBehavior.HIDE, false); life.started();
         assertEquals(List.of("hide"), events);
         life.exited(); assertEquals(List.of("hide", "show"), events);
-        events.clear(); life.begin(SaoData.LauncherBehavior.CLOSE); life.started();
+        events.clear(); life.begin(SaoData.LauncherBehavior.CLOSE, true); life.started();
         assertTrue(events.isEmpty()); life.handedOff(); assertEquals(List.of("close"), events);
     }
 
@@ -208,24 +208,24 @@ class SaoHandoff2Test {
         void finish() { Objects.requireNonNull(held).run(); }
     }
 
-    /// Every policy waits for screen completion; CLOSE additionally waits for authentication.
+    /// The offline policies wait for screen completion; CLOSE additionally waits for the launch handoff.
     @Test void visibilityBranchesAndAuthOrder() {
         for (SaoData.LauncherBehavior behavior : SaoData.LauncherBehavior.values()) {
             var window = new Window(); var life = new SaoLauncherLifecycle(Runnable::run,window);
-            life.begin(behavior); life.started(); life.handedOff(); assertTrue(window.actions.isEmpty());
+            life.begin(behavior, true); life.started(); life.handedOff(); assertTrue(window.actions.isEmpty());
             window.finish();
             assertEquals(behavior == SaoData.LauncherBehavior.KEEP ? List.of() :
                     List.of(behavior == SaoData.LauncherBehavior.CLOSE ? "close" : "hide"),window.actions);
         }
         var window = new Window(); var life = new SaoLauncherLifecycle(Runnable::run,window);
-        life.begin(SaoData.LauncherBehavior.CLOSE); life.started(); window.finish(); assertTrue(window.actions.isEmpty());
+        life.begin(SaoData.LauncherBehavior.CLOSE, true); life.started(); window.finish(); assertTrue(window.actions.isEmpty());
         life.handedOff(); life.handedOff(); assertEquals(List.of("close"),window.actions);
     }
 
-    /// Process exit cancels stale fades immediately but restores hidden UI only after diagnostics are ready.
-    @Test void restorationWaitsForExitDiagnostics() {
+    /// Exit cancels pending fades and restores the hidden window once.
+    @Test void restorationRunsOnExitNotification() {
         var window = new Window(); var life = new SaoLauncherLifecycle(Runnable::run, window);
-        life.begin(SaoData.LauncherBehavior.HIDE); life.started(); window.finish();
+        life.begin(SaoData.LauncherBehavior.HIDE, false); life.started(); window.finish();
         assertEquals(List.of("hide"), window.actions);
         life.processEnded(); assertNull(window.held);
         assertEquals(List.of("hide"), window.actions);
@@ -236,11 +236,11 @@ class SaoHandoff2Test {
     /// Early exit and new generations fence both a held screen callback and queued authentication completion.
     @Test void earlyExitAndGenerationFence() {
         var window = new Window(); var life = new SaoLauncherLifecycle(Runnable::run,window);
-        life.begin(SaoData.LauncherBehavior.CLOSE); life.started(); Runnable stale = Objects.requireNonNull(window.held);
+        life.begin(SaoData.LauncherBehavior.CLOSE, true); life.started(); Runnable stale = Objects.requireNonNull(window.held);
         life.handedOff(); life.exited(); stale.run(); assertTrue(window.actions.isEmpty());
-        life.begin(SaoData.LauncherBehavior.CLOSE); life.started(); stale.run(); life.handedOff(); assertTrue(window.actions.isEmpty());
+        life.begin(SaoData.LauncherBehavior.CLOSE, true); life.started(); stale.run(); life.handedOff(); assertTrue(window.actions.isEmpty());
         window.finish(); assertEquals(List.of("close"),window.actions);
         List<Runnable> queue = new ArrayList<>(); var queued = new SaoLauncherLifecycle(queue::add,new Window());
-        queued.begin(SaoData.LauncherBehavior.CLOSE); queued.started(); queued.handedOff(); queued.exited(); queue.forEach(Runnable::run);
+        queued.begin(SaoData.LauncherBehavior.CLOSE, true); queued.started(); queued.handedOff(); queued.exited(); queue.forEach(Runnable::run);
     }
 }

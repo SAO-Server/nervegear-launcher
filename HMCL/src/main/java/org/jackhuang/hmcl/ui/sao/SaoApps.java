@@ -434,7 +434,7 @@ final class SaoApps {
         // 游戏启动后: what the launcher does while the game runs.
         ToggleGroup behaviours = new ToggleGroup();
         HBox behaviourRow = new HBox(6);
-        String[][] behaviourNames = {{"HIDE", "隐藏到后台"}, {"KEEP", "保持打开"}, {"CLOSE", "直接关闭"}};
+        String[][] behaviourNames = {{"HIDE", "隐藏到后台"}, {"KEEP", "保持打开"}, {"CLOSE", "离线时关闭"}};
         for (String[] bn : behaviourNames) {
             SaoData.LauncherBehavior lb = SaoData.LauncherBehavior.valueOf(bn[0]);
             ToggleButton c = chip(bn[1], behaviours);

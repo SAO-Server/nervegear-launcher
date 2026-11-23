@@ -516,7 +516,12 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
                 oath.friends.notifications.attention(true, false);
                 if (!production) return;
                 @Nullable javafx.stage.Stage stage = org.jackhuang.hmcl.ui.Controllers.getStage();
-                if (stage != null) { stage.setIconified(false); stage.show(); Platform.setImplicitExit(implicitExit); }
+                if (stage != null) {
+                    stage.setIconified(false);
+                    stage.show();
+                    stage.toFront();
+                    Platform.setImplicitExit(implicitExit);
+                }
             }
 
             /// All policies finish through the screen, including KEEP and deferred CLOSE.

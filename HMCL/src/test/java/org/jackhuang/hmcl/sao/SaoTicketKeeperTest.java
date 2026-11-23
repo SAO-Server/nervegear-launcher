@@ -19,12 +19,15 @@
 package org.jackhuang.hmcl.sao;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -77,6 +80,47 @@ final class SaoTicketKeeperTest {
         assertTrue(keeper.tick());
         assertEquals(1, issued.get());
         keeper.close();
+    }
+
+    /// An old close-on-launch preference must keep an online game's tickets alive during a slow first startup.
+    @Test void closePreferenceKeepsOnlineTicketAliveUntilGameExit() throws Exception {
+        Path instance = Files.createDirectory(temporary.toRealPath().resolve("slow-start"));
+        Path file = instance.resolve(SaoOathLaunchTicket.FILE_NAME);
+        SaoOathLaunchTicket first = issue(instance, 300_000);
+        AtomicLong now = new AtomicLong(first.expiresAt() - 300_000);
+        AtomicBoolean gameAlive = new AtomicBoolean(true);
+        try (SaoTicketKeeper keeper = new SaoTicketKeeper(first,
+                () -> issue(instance, now.get() + 300_000 - System.currentTimeMillis()), gameAlive::get, now::get)) {
+            List<String> actions = new ArrayList<>();
+            var lifecycle = new SaoLauncherLifecycle(Runnable::run, new SaoLauncherLifecycle.Window() {
+                /// Records the window hiding while the launcher's renewal service stays active.
+                @Override public void hide() { actions.add("hide"); }
+
+                /// Records the window being restored once the game exits.
+                @Override public void show() { actions.add("show"); }
+
+                /// Mimics application shutdown stopping all ticket renewal.
+                @Override public void close() { keeper.close(); }
+            });
+
+            lifecycle.begin(SaoData.LauncherBehavior.CLOSE, false);
+            lifecycle.started();
+            lifecycle.handedOff();
+            now.set(first.expiresAt() - SaoTicketKeeper.RENEW_BEFORE_MILLIS);
+            assertTrue(keeper.tick(), "renewal must still work after the handoff");
+
+            now.set(first.expiresAt() + 60_000);
+            long expiry = JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+                    .get("expiresAtMillis").getAsLong();
+            assertTrue(expiry > now.get(), "the new proof must survive more than five minutes of game loading");
+            assertEquals(List.of("hide"), actions);
+
+            gameAlive.set(false);
+            lifecycle.exited();
+            assertFalse(keeper.tick());
+            assertFalse(Files.exists(file));
+            assertEquals(List.of("hide", "show"), actions);
+        }
     }
 
     @Test void signOutAndGameExitStop() throws Exception {

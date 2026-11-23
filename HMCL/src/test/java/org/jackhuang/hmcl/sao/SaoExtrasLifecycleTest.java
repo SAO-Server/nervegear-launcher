@@ -46,17 +46,17 @@ class SaoExtrasLifecycleTest {
     @Test void hideAndRestoreReusesHmclMapping() {
         assertEquals(LauncherVisibility.HIDE_AND_REOPEN, SaoData.LauncherBehavior.HIDE.visibility());
         Window window = new Window(); var lifecycle = new SaoLauncherLifecycle(Runnable::run, window);
-        lifecycle.begin(SaoData.LauncherBehavior.HIDE); assertTrue(window.actions.isEmpty());
+        lifecycle.begin(SaoData.LauncherBehavior.HIDE, false); assertTrue(window.actions.isEmpty());
         lifecycle.started(); lifecycle.handedOff(); assertEquals(List.of("hide"), window.actions);
         lifecycle.exited(); lifecycle.exited(); assertEquals(List.of("hide", "show"), window.actions);
-        lifecycle.begin(SaoData.LauncherBehavior.HIDE); lifecycle.exited(); assertEquals(List.of("hide", "show"), window.actions);
+        lifecycle.begin(SaoData.LauncherBehavior.HIDE, false); lifecycle.exited(); assertEquals(List.of("hide", "show"), window.actions);
     }
 
     /// Keep performs no window operations; close waits until protected authentication transfer has succeeded.
     @Test void keepAndClose() {
         Window window = new Window(); var lifecycle = new SaoLauncherLifecycle(Runnable::run, window);
-        lifecycle.begin(SaoData.LauncherBehavior.KEEP); lifecycle.started(); lifecycle.handedOff(); lifecycle.exited(); assertTrue(window.actions.isEmpty());
-        lifecycle.begin(SaoData.LauncherBehavior.CLOSE); lifecycle.started(); assertTrue(window.actions.isEmpty());
+        lifecycle.begin(SaoData.LauncherBehavior.KEEP, false); lifecycle.started(); lifecycle.handedOff(); lifecycle.exited(); assertTrue(window.actions.isEmpty());
+        lifecycle.begin(SaoData.LauncherBehavior.CLOSE, true); lifecycle.started(); assertTrue(window.actions.isEmpty());
         lifecycle.handedOff(); assertEquals(List.of("close"), window.actions); lifecycle.exited(); assertEquals(List.of("close"), window.actions);
         assertEquals(LauncherVisibility.KEEP, SaoData.LauncherBehavior.KEEP.visibility());
         assertEquals(LauncherVisibility.CLOSE, SaoData.LauncherBehavior.CLOSE.visibility());
@@ -65,9 +65,9 @@ class SaoExtrasLifecycleTest {
     /// A crash before queued hide publication cannot hide the already-exited game; older run callbacks are fenced.
     @Test void fastExitAndOldRunCallbacks() {
         List<Runnable> queue = new ArrayList<>(); Window window = new Window(); var lifecycle = new SaoLauncherLifecycle(queue::add, window);
-        lifecycle.begin(SaoData.LauncherBehavior.HIDE); lifecycle.started(); lifecycle.exited(); queue.forEach(Runnable::run); queue.clear();
+        lifecycle.begin(SaoData.LauncherBehavior.HIDE, false); lifecycle.started(); lifecycle.exited(); queue.forEach(Runnable::run); queue.clear();
         assertTrue(window.actions.isEmpty());
-        lifecycle.begin(SaoData.LauncherBehavior.HIDE); lifecycle.started();
-        lifecycle.begin(SaoData.LauncherBehavior.KEEP); queue.forEach(Runnable::run); assertTrue(window.actions.isEmpty());
+        lifecycle.begin(SaoData.LauncherBehavior.HIDE, false); lifecycle.started();
+        lifecycle.begin(SaoData.LauncherBehavior.KEEP, false); queue.forEach(Runnable::run); assertTrue(window.actions.isEmpty());
     }
 }

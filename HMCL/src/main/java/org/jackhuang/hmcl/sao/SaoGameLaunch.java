@@ -148,7 +148,7 @@ final class SaoGameLaunch {
                 owner.saveSetting("lastExitAbnormal", false);
                 owner.logs.clear();
                 SaoPackEngine.publish(() -> { owner.gameLog.clear(); owner.crash.set(null); });
-                owner.lifecycle.begin(owner.launcherBehavior());
+                owner.lifecycle.begin(owner.launcherBehavior(), offline);
                 owner.gameRunning.set(true);
                 owner.steps.launch(account, launchManifest, launchMemory, owner.gameWindow(), owner.jvmArgs(), password, offline,
                         offline ? null : owner.signedServer(), owner.closed::get, new ProcessListener() {

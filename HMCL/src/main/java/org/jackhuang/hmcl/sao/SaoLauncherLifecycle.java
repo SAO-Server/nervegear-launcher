@@ -62,9 +62,14 @@ final class SaoLauncherLifecycle {
     /// Constructs an inert controller until begin/start callbacks arrive.
     SaoLauncherLifecycle(Consumer<Runnable> publish, Window window) { this.publish = publish; this.window = window; }
 
-    /// Captures the next run's policy before process creation.
-    synchronized void begin(SaoData.LauncherBehavior behavior) {
-        generation++; visibility = behavior.visibility(); active = true; hidden = false; screenDone = authDone = requested = closed = false;
+    /// Captures the next run's policy, keeping the launcher alive for online ticket renewal.
+    synchronized void begin(SaoData.LauncherBehavior behavior, boolean offline) {
+        generation++;
+        visibility = behavior.visibility();
+        if (!offline && visibility == LauncherVisibility.CLOSE) visibility = LauncherVisibility.HIDE_AND_REOPEN;
+        active = true;
+        hidden = false;
+        screenDone = authDone = requested = closed = false;
     }
 
     /// Arms all policies after process creation; the callback retains its run generation.
