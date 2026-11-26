@@ -14,6 +14,7 @@ public final class RuntimeProbe {
             "org.jackhuang.hmcl.sao.SaoSelfUpdate",
             "javafx.application.Application",
             "javafx.scene.control.Control",
+            "jdk.net.Sockets",
             "com.sun.jna.Native",
             "com.jfoenix.controls.JFXButton",
             "com.google.gson.Gson"

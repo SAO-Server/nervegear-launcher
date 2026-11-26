@@ -27,9 +27,9 @@ PRODUCT = "NerveGear启动器"
 WINDOWS_NAME = "NerveGear启动器"
 MODULES = (
     "java.base,java.net.http,java.sql,java.naming,jdk.naming.dns,javafx.controls,javafx.swing,jdk.attach,"
-    "jdk.management,jdk.unsupported,jdk.charsets,jdk.crypto.ec,jdk.localedata,jdk.zipfs"
+    "jdk.management,jdk.net,jdk.unsupported,jdk.charsets,jdk.crypto.ec,jdk.localedata,jdk.zipfs"
 )
-ADD_MODULES = "javafx.controls,jdk.zipfs,jdk.crypto.ec,jdk.localedata"
+ADD_MODULES = "javafx.controls,jdk.zipfs,jdk.crypto.ec,jdk.localedata,jdk.net"
 
 
 def run(command, *, log=None, cwd=None):
