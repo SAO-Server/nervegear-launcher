@@ -50,6 +50,8 @@ final class SaoOathLaunchAccount extends AuthlibInjectorAccount {
     private final String metadata;
     /// Bundled and SHA-256-verified Java agent.
     private final AuthlibInjectorArtifactInfo artifact;
+    /// Optional companion for official game authentication.
+    private final @Nullable Path gameDns;
     /// Account API root captured at preparation, preventing later endpoint changes from rebinding the bearer.
     private final String api;
     /// Ensures signout, account switching or uninstall cannot launch a previously prepared token.
@@ -62,9 +64,9 @@ final class SaoOathLaunchAccount extends AuthlibInjectorAccount {
     /// Creates an account solely from an already authenticated refreshed session, never from an offline name.
     SaoOathLaunchAccount(AuthlibInjectorServer server, AuthlibInjectorArtifactProvider provider, String name,
                          YggdrasilSession session, SaoAccountClient client, String metadata,
-                         AuthlibInjectorArtifactInfo artifact, BooleanSupplier active, Runnable invalid, TicketIssuer tickets) {
+                         AuthlibInjectorArtifactInfo artifact, @Nullable Path gameDns, BooleanSupplier active, Runnable invalid, TicketIssuer tickets) {
         super(AccountID.generate(), server, provider, name, session);
-        this.session = session; this.client = client; this.metadata = metadata; this.artifact = artifact;
+        this.session = session; this.client = client; this.metadata = metadata; this.artifact = artifact; this.gameDns = gameDns;
         this.api = server.getUrl(); this.active = active; this.invalid = invalid; this.tickets = tickets;
     }
 
@@ -94,7 +96,7 @@ final class SaoOathLaunchAccount extends AuthlibInjectorAccount {
             if (!active.getAsBoolean()) throw new SaoAccountException("请重新登录 ARGUS ID", "invalidSession");
             AuthInfo full = session.toAuthInfo();
             return new InjectedAuth(new AuthInfo(full.getUsername(), full.getUUID(), gameToken, full.getUserType(), full.getUserProperties()),
-                    artifact, api, metadata);
+                    artifact, api, metadata, gameDns);
         } catch (SaoAccountException failure) {
             // A transport outage or rate limit rejects this attempt, but does not revoke the issuing session.
             if (!SaoOathAccounts.transientFailure(failure)) invalid.run();
@@ -141,16 +143,22 @@ final class SaoOathLaunchAccount extends AuthlibInjectorAccount {
         private final String api;
         /// Base64 public server metadata.
         private final String metadata;
+        /// The launcher-owned companion for official game authentication, when applicable.
+        private final @Nullable Path gameDns;
 
         /// Copies the real SAO profile and the game-scoped token into the standard HMCL launch authentication record.
-        private InjectedAuth(AuthInfo auth, AuthlibInjectorArtifactInfo artifact, String api, String metadata) {
+        private InjectedAuth(AuthInfo auth, AuthlibInjectorArtifactInfo artifact, String api, String metadata,
+                             @Nullable Path gameDns) {
             super(auth.getUsername(), auth.getUUID(), auth.getAccessToken(), auth.getUserType(), auth.getUserProperties());
             this.artifact = artifact; this.api = api; this.metadata = metadata;
+            this.gameDns = gameDns;
         }
 
         /// Adds the same injector arguments as HMCL, with no password and no legacy stdin account handoff.
         @Override public Arguments getLaunchArguments(@Nullable LaunchOptions options) {
-            return new Arguments().addJVMArguments("-javaagent:" + artifact.location() + "=" + api,
+            var arguments = new Arguments();
+            if (gameDns != null) arguments.addJVMArguments("-javaagent:" + gameDns);
+            return arguments.addJVMArguments("-javaagent:" + artifact.location() + "=" + api,
                     "-Dauthlibinjector.side=client", "-Dauthlibinjector.yggdrasil.prefetched=" + metadata);
         }
     }

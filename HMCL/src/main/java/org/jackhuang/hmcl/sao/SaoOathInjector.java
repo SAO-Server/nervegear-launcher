@@ -67,15 +67,45 @@ final class SaoOathInjector implements AuthlibInjectorArtifactProvider {
         catch (IOException failure) { return Optional.empty(); }
     }
 
+    /// Extracts the launcher-built Java 17 DNS companion without replacing an agent a game may still use.
+    synchronized Path gameDnsAgent() throws IOException {
+        try (@Nullable InputStream bundled = SaoOathInjector.class.getResourceAsStream("/assets/sao/auth/argus-game-dns.jar")) {
+            if (bundled == null) throw new IOException("启动器缺少游戏账号连接组件");
+            byte[] bytes = bundled.readAllBytes();
+            String hash = HexFormat.of().formatHex(sha256().digest(bytes));
+            Path agent = destination.resolveSibling("argus-game-dns-" + hash + ".jar");
+            SaoUninstaller.rejectLinksBelowRoot(agent);
+            if (Files.isRegularFile(agent, LinkOption.NOFOLLOW_LINKS) && Files.size(agent) == bytes.length
+                    && MessageDigest.isEqual(Files.readAllBytes(agent), bytes)) return agent;
+
+            Files.createDirectories(agent.getParent());
+            Path temporary = Files.createTempFile(agent.getParent(), "argus-game-dns-", ".tmp");
+            try {
+                Files.write(temporary, bytes);
+                SaoPackFiles.atomicMove(temporary, agent);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+            return agent;
+        }
+    }
+
     /// Checks the complete artifact bytes against the fixed release hash.
     private static boolean valid(Path path) throws IOException {
+        MessageDigest digest = sha256();
+        try (InputStream input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] buffer = new byte[65536]; int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        return SHA256.equals(HexFormat.of().formatHex(digest.digest()));
+    }
+
+    /// Gets the digest used for bundled agent identity.
+    private static MessageDigest sha256() {
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (InputStream input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-                byte[] buffer = new byte[65536]; int count;
-                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
-            }
-            return SHA256.equals(HexFormat.of().formatHex(digest.digest()));
-        } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+            return MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 }

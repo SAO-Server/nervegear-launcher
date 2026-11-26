@@ -20,7 +20,6 @@ package org.jackhuang.hmcl.sao;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import org.apache.hc.client5.http.DnsResolver;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -42,9 +41,13 @@ import java.util.concurrent.TimeUnit;
 
 /// Accepts publicly routable system answers for the production ARGUS host and recovers bad answers over HTTPS.
 @NotNullByDefault
-final class SaoArgusDns implements DnsResolver {
+final class SaoArgusDns {
     /// The only account hostname entitled to use the public fallback.
     static final String HOST = "argus.saooath.com";
+    /// Current public HTTPS port of the production account service.
+    static final int PORT = 20001;
+    /// The only game API origin eligible for DNS recovery.
+    static final URI ORIGIN = URI.create("https://" + HOST + ":" + PORT + "/");
     /// Literal HTTPS resolver endpoints work even when the local resolver returns wrong addresses.
     private static final @Unmodifiable List<URI> RESOLVERS = List.of(
             URI.create("https://223.5.5.5/resolve?name=" + HOST + "&type=A"),
@@ -83,41 +86,59 @@ final class SaoArgusDns implements DnsResolver {
     private final SystemLookup system;
     /// Consults the fixed encrypted providers on demand.
     private final PublicLookup fallback;
+    /// Records that a usable encrypted answer was received.
+    private final Runnable onRecovery;
     /// The last successful encrypted answer, shared across newly opened ARGUS connections.
     private @Nullable Answer cached;
     /// The monotonic expiry of the cached answer.
     private long expires;
 
     /// Creates a resolver for production account requests.
-    SaoArgusDns(HttpClient http) {
-        this(InetAddress::getAllByName, () -> encryptedLookup(http));
+    SaoArgusDns(HttpClient http, Runnable onRecovery) {
+        this(InetAddress::getAllByName, () -> encryptedLookup(http), onRecovery);
     }
 
     /// Gives local regression tests control of both DNS inputs.
     SaoArgusDns(SystemLookup system, PublicLookup fallback) {
+        this(system, fallback, () -> { });
+    }
+
+    /// Creates a resolver with the supplied system lookup, fallback and success report.
+    private SaoArgusDns(SystemLookup system, PublicLookup fallback, Runnable onRecovery) {
         this.system = system;
         this.fallback = fallback;
+        this.onRecovery = onRecovery;
     }
 
-    /// Ignores loopback, private and other unusable answers, then checks encrypted DNS if needed.
-    @Override
-    public InetAddress @Unmodifiable [] resolve(String host) throws UnknownHostException {
+    /// Compares the origin without depending on its request path.
+    static boolean isGameOrigin(URI uri) {
+        return "https".equalsIgnoreCase(uri.getScheme()) && HOST.equalsIgnoreCase(uri.getHost()) && uri.getPort() == PORT;
+    }
+
+    /// Ignores unusable system answers before falling back to encrypted DNS.
+    InetAddress @Unmodifiable [] resolve(String host) throws UnknownHostException {
         if (!host.equalsIgnoreCase(HOST)) throw new UnknownHostException("Unexpected ARGUS hostname");
+        InetAddress @Unmodifiable [] addresses = systemAddresses();
+        return addresses.length == 0 ? encryptedAddresses() : addresses;
+    }
+
+    /// Lets Java use its ordinary connection when the system has a usable answer.
+    boolean needsRecovery() {
         try {
-            InetAddress @Unmodifiable [] addresses = Arrays.stream(system.resolve(HOST))
-                    .filter(SaoArgusDns::publicAddress).toArray(InetAddress[]::new);
-            if (addresses.length != 0) return addresses;
-        } catch (UnknownHostException ignored) {
-            // A negative system lookup is eligible for the same recovery as a loopback-only answer.
+            InetAddress @Unmodifiable [] addresses = system.resolve(HOST);
+            return addresses.length == 0 || Arrays.stream(addresses).anyMatch(address -> !publicAddress(address));
+        } catch (UnknownHostException unavailable) {
+            return true;
         }
-        return encryptedAddresses();
     }
 
-    /// Keeps the original hostname for HTTP host headers, TLS SNI and certificate verification.
-    @Override
-    public String resolveCanonicalHostname(String host) throws UnknownHostException {
-        if (!host.equalsIgnoreCase(HOST)) throw new UnknownHostException("Unexpected ARGUS hostname");
-        return HOST;
+    /// Filters system DNS without triggering a public query.
+    private InetAddress @Unmodifiable [] systemAddresses() {
+        try {
+            return Arrays.stream(system.resolve(HOST)).filter(SaoArgusDns::publicAddress).toArray(InetAddress[]::new);
+        } catch (UnknownHostException unavailable) {
+            return new InetAddress[0];
+        }
     }
 
     /// Serializes the rarely used fallback and refreshes it after its advertised lifetime.
@@ -130,7 +151,7 @@ final class SaoArgusDns implements DnsResolver {
             if (answer != null && !answer.addresses().isEmpty()) {
                 cached = answer;
                 expires = System.nanoTime() + TimeUnit.SECONDS.toNanos(answer.ttl());
-                org.jackhuang.hmcl.util.logging.Logger.LOG.info("ARGUS secure DNS fallback succeeded");
+                onRecovery.run();
                 return answer.addresses().toArray(InetAddress[]::new);
             }
         } catch (InterruptedException cancelled) {
@@ -150,7 +171,7 @@ final class SaoArgusDns implements DnsResolver {
                 var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
                 try (InputStream input = response.body()) {
                     if (response.statusCode() != 200) continue;
-                    byte[] bytes = SaoArgusHttp.readBounded(input, started, QUERY_TIMEOUT, MAX_REPLY);
+                    byte[] bytes = SaoHttpDeadline.readBounded(input, started, QUERY_TIMEOUT, MAX_REPLY);
                     if (bytes.length <= MAX_REPLY) {
                         Answer answer = parse(new String(bytes, StandardCharsets.UTF_8));
                         if (!answer.addresses().isEmpty()) return answer;

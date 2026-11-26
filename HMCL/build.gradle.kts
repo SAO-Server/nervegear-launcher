@@ -1,3 +1,4 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -378,7 +379,45 @@ val prepareSaoPack = tasks.register("prepareSaoPack") {
     }
 }
 
+// The game can use Java 17 even when NerveGear itself runs on a newer Java.
+val argusGameLibraries = configurations.create("argusGameLibraries")
+val argusGameAgentClasses = layout.buildDirectory.dir("classes/argus-game-agent")
+dependencies {
+    argusGameLibraries(libs.gson)
+}
+
+val compileArgusGameAgent = tasks.register<JavaCompile>("compileArgusGameAgent") {
+    source(fileTree("src/main/java") {
+        include(
+            "**/SaoArgusDns.java",
+            "**/SaoHttpDeadline.java",
+            "**/SaoArgusGameAgent.java",
+            "**/SaoArgusTunnel.java",
+        )
+    })
+    classpath = argusGameLibraries + files(configurations.compileClasspath.map { classpath ->
+        classpath.filter { it.name.startsWith("annotations-") }
+    })
+    options.release.set(17)
+    destinationDirectory.set(argusGameAgentClasses)
+}
+
+val argusGameAgent = tasks.register<ShadowJar>("argusGameAgent") {
+    dependsOn(compileArgusGameAgent)
+    archiveFileName.set("argus-game-dns.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/argus-game-agent"))
+    from(argusGameAgentClasses)
+    configurations.set(listOf(argusGameLibraries))
+    // Game mods may ship a different Gson version.
+    relocate("com.google.gson", "org.jackhuang.hmcl.sao.argus.internal.gson")
+    exclude("module-info.class", "META-INF/versions/**", "META-INF/maven/**")
+    manifest.attributes("Premain-Class" to "org.jackhuang.hmcl.sao.SaoArgusGameAgent")
+}
+
 tasks.processResources {
+    into("assets/sao/auth") {
+        from(argusGameAgent.flatMap { it.archiveFile })
+    }
     inputs.property("saoPackEmbedded", saoPack.isPresent)
     doFirst { delete(destinationDir.resolve("assets/sao")) }
     if (saoPack.isPresent) {

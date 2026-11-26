@@ -244,7 +244,7 @@ final class SaoAccountClient {
                     org.jackhuang.hmcl.util.logging.Logger.LOG.warning("ARGUS HTTP failure: step=" + step + " status=" + status);
                 SaoClockCheck.SYSTEM.observe(response.date());
                 SaoClockCheck.SYSTEM.requireCorrect();
-                bytes = SaoArgusHttp.readBounded(input, started, REQUEST_TIMEOUT, MAX_RESPONSE);
+                bytes = SaoHttpDeadline.readBounded(input, started, REQUEST_TIMEOUT, MAX_RESPONSE);
                 if (bytes.length > MAX_RESPONSE) throw new SaoAccountException("账号服务响应过大", "invalidResponse");
             }
             if (status < 200 || status >= 300) {

@@ -702,12 +702,13 @@ final class SaoOathAccounts implements AutoCloseable {
             JsonObject metadata = client.json("GET", "", null, null);
             String encodedMetadata = Base64.getEncoder().encodeToString(metadata.toString().getBytes(StandardCharsets.UTF_8));
             var artifact = injector.getArtifactInfo();
+            @Nullable Path gameDns = SaoArgusDns.isGameOrigin(active.root()) ? injector.gameDnsAgent() : null;
             GameProfile profile = new GameProfile(UUIDs.parse(active.id()), active.name());
             YggdrasilSession yggdrasil = new YggdrasilSession(active.client(), active.access(), profile, List.of(profile), Map.of());
             Session prepared = active;
             long preparedGeneration = generation.get();
             return new SaoOathLaunchAccount(new AuthlibInjectorServer(active.root().toString()), injector, active.name(), yggdrasil,
-                    client, encodedMetadata, artifact,
+                    client, encodedMetadata, artifact, gameDns,
                     () -> !closed.get() && generation.get() == preparedGeneration && session == prepared && current != null && current.canJoin(),
                     () -> { if (session == prepared) invalidSession(); },
                     (instance, server) -> {

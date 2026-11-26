@@ -130,7 +130,7 @@ class SaoGameTokenTest {
         };
         String metadata = Base64.getEncoder().encodeToString("{}".getBytes(StandardCharsets.UTF_8));
         return new SaoOathLaunchAccount(new AuthlibInjectorServer(root.toString()), provider, "TokenFixture", session,
-                new SaoAccountClient(() -> root, () -> "zh_cn"), metadata, artifact, () -> true, invalid,
+                new SaoAccountClient(() -> root, () -> "zh_cn"), metadata, artifact, null, () -> true, invalid,
                 (instance, server) -> { throw new AssertionError("No ticket in this test"); });
     }
 

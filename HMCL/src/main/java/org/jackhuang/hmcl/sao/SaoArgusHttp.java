@@ -31,10 +31,13 @@ import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.util.Timeout;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import javax.net.ssl.SSLContext;
 import java.io.FilterInputStream;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.io.InputStream;
 import java.net.Proxy;
 import java.net.ProxySelector;
@@ -44,7 +47,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -58,7 +60,23 @@ final class SaoArgusHttp {
     private final HttpClient standard = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NEVER).build();
     /// Uses the same JDK certificate trust for the independent DNS HTTPS request and account HTTPS transport.
-    private final CloseableHttpClient argus = direct(new SaoArgusDns(standard), null);
+    private final SaoArgusDns dns = new SaoArgusDns(standard,
+            () -> org.jackhuang.hmcl.util.logging.Logger.LOG.info("ARGUS secure DNS fallback succeeded"));
+    /// Preserves the URL hostname in the direct HTTP client's TLS configuration.
+    private final CloseableHttpClient argus = direct(new DnsResolver() {
+        /// Resolves only the ARGUS origin selected for this client.
+        @Override
+        public InetAddress @Unmodifiable [] resolve(String host) throws UnknownHostException {
+            return dns.resolve(host);
+        }
+
+        /// Uses the original ARGUS name for TLS and the HTTP authority.
+        @Override
+        public String resolveCanonicalHostname(String host) throws UnknownHostException {
+            if (!SaoArgusDns.HOST.equalsIgnoreCase(host)) throw new UnknownHostException("Unexpected ARGUS hostname");
+            return SaoArgusDns.HOST;
+        }
+    }, null);
     /// Daemon timers cancel stalled reads and remove completed tasks immediately.
     private static final ScheduledThreadPoolExecutor DEADLINES = createDeadlines();
 
@@ -139,30 +157,6 @@ final class SaoArgusHttp {
     private static Optional<String> header(ClassicHttpResponse reply, String name) {
         var header = reply.getFirstHeader(name);
         return header == null ? Optional.empty() : Optional.ofNullable(header.getValue());
-    }
-
-    /// Reads at most limit plus one bytes and covers the streaming body with the remaining total budget.
-    static byte[] readBounded(InputStream input, long started, Duration timeout, int limit) throws IOException {
-        long remaining = timeout.toNanos() - (System.nanoTime() - started);
-        if (remaining <= 0) throw new HttpTimeoutException("ARGUS response deadline");
-        var expired = new java.util.concurrent.atomic.AtomicBoolean();
-        var deadline = DEADLINES.schedule(() -> {
-            expired.set(true);
-            try { input.close(); } catch (IOException ignored) { }
-        }, remaining, TimeUnit.NANOSECONDS);
-        try {
-            byte[] bytes = input.readNBytes(limit + 1);
-            if (expired.get() || System.nanoTime() - started >= timeout.toNanos()) {
-                Arrays.fill(bytes, (byte) 0);
-                throw new HttpTimeoutException("ARGUS response deadline");
-            }
-            return bytes;
-        } catch (IOException failure) {
-            if (expired.get()) throw new HttpTimeoutException("ARGUS response deadline");
-            throw failure;
-        } finally {
-            deadline.cancel(false);
-        }
     }
 
     /// Creates one daemon scheduler for account and resolver response deadlines.
