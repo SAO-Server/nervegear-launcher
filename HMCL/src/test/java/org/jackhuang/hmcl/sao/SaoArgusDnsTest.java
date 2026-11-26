@@ -86,13 +86,25 @@ class SaoArgusDnsTest {
         assertEquals(1, queries.get());
     }
 
+    /// Rejects synthetic answers in the full IPv4 benchmarking range before trying encrypted DNS.
+    @Test
+    void benchmarkingAddressesUseEncryptedDns() throws Exception {
+        InetAddress expected = InetAddress.getByName("1.2.3.4");
+        var dns = new SaoArgusDns(host -> new InetAddress[]{
+                InetAddress.getByName("198.18.1.3"), InetAddress.getByName("198.19.255.254")},
+                () -> new SaoArgusDns.Answer(List.of(expected), 60));
+        assertArrayEquals(new InetAddress[]{expected}, dns.resolve(SaoArgusDns.HOST));
+    }
+
     /// Leaves local and private destinations unusable after recovery and respects a zero TTL.
     @Test
     void excludesUnusablePublicAnswersAndRefreshesExpiredRecords() throws Exception {
         assertTrue(SaoArgusDns.parse("""
                 {"Status":0,"Answer":[{"type":1,"TTL":60,"data":"127.0.0.1"},
                                       {"type":1,"TTL":60,"data":"192.168.1.2"},
-                                      {"type":1,"TTL":60,"data":"100.74.2.3"}]}
+                                      {"type":1,"TTL":60,"data":"100.74.2.3"},
+                                      {"type":1,"TTL":60,"data":"198.18.1.3"},
+                                      {"type":1,"TTL":60,"data":"198.19.255.254"}]}
                 """).addresses().isEmpty());
         assertTrue(SaoArgusDns.parse("""
                 {"Status":3,"Answer":[{"type":1,"TTL":60,"data":"1.2.3.4"}]}

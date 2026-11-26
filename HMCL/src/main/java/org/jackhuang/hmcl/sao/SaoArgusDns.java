@@ -184,7 +184,7 @@ final class SaoArgusDns implements DnsResolver {
         return new Answer(addresses, ttl);
     }
 
-    /// Rejects addresses inappropriate for the public production service, including IPv6 ULA and shared IPv4.
+    /// Rejects non-public destinations including IPv6 ULA, shared IPv4 and IPv4 benchmarking addresses.
     private static boolean publicAddress(InetAddress address) {
         if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
                 || address.isSiteLocalAddress() || address.isMulticastAddress()) return false;
@@ -192,6 +192,7 @@ final class SaoArgusDns implements DnsResolver {
         if (bytes.length == 16) return (bytes[0] & 0xfe) != 0xfc;
         int first = Byte.toUnsignedInt(bytes[0]);
         int second = Byte.toUnsignedInt(bytes[1]);
+        if (first == 198 && (second == 18 || second == 19)) return false;
         return first != 0 && first < 224 && (first != 100 || (second & 0xc0) != 64);
     }
 }
