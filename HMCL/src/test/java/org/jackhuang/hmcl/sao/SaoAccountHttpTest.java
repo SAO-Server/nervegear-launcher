@@ -115,6 +115,10 @@ class SaoAccountHttpTest {
                 assertFalse(failure.getMessage().contains(sentinel));
                 assertTrue(failure.getMessage().length() < 40);
                 if (response == 429) assertEquals("请求太频繁，稍后再试", failure.getMessage());
+                if (response == 401 || response == 403)
+                    assertEquals("账号或密码未通过验证。请检查登录信息后重试。", failure.getMessage());
+                if (response >= 500)
+                    assertEquals(SaoAccountException.TransportReason.HTTP, failure.transportReason());
             }
             assertEquals(0, targetCalls.get());
         } finally { server.stop(0); }
@@ -133,6 +137,7 @@ class SaoAccountHttpTest {
             SaoAccountClient client = new SaoAccountClient(() -> root(server), () -> "en_us");
             SaoAccountException failure = assertThrows(SaoAccountException.class, () -> client.json("GET", "", null, null));
             assertEquals("invalidResponse", failure.code());
+            assertEquals(SaoAccountException.TransportReason.INVALID_RESPONSE, failure.transportReason());
         } finally { server.stop(0); }
     }
 
@@ -181,8 +186,10 @@ class SaoAccountHttpTest {
             assertTrue(headers.await(5, java.util.concurrent.TimeUnit.SECONDS));
             var failure = assertThrows(java.util.concurrent.ExecutionException.class,
                     () -> operation.get(23, java.util.concurrent.TimeUnit.SECONDS));
-            assertInstanceOf(SaoAccountException.class, failure.getCause());
-            assertEquals("network", ((SaoAccountException) failure.getCause()).code());
+            var accountFailure = assertInstanceOf(SaoAccountException.class, failure.getCause());
+            assertEquals("network", accountFailure.code());
+            assertEquals(SaoAccountException.TransportReason.TIMEOUT, accountFailure.transportReason());
+            assertEquals("ARGUS 账号服务响应超时。请稍后重试。", accountFailure.getMessage());
             assertEquals(1, requests.get(), "A timed-out POST must never be retried automatically");
         } finally { release.countDown(); server.stop(0); executor.shutdownNow(); }
     }

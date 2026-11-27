@@ -212,7 +212,7 @@ class SaoOathSecurityTest {
                     () -> accounts.login(mailbox, password, false).get(10, java.util.concurrent.TimeUnit.SECONDS));
             assertTrue(exact.get(), "Mailbox spelling must reach the account API unchanged");
             assertInstanceOf(SaoAccountException.class, refusal.getCause());
-            assertEquals("密码错误", java.util.Objects.requireNonNull(refusal.getCause()).getMessage());
+            assertEquals("账号或密码未通过验证。请检查登录信息后重试。", java.util.Objects.requireNonNull(refusal.getCause()).getMessage());
             assertNull(accounts.rememberedName());
             for (char value : password) assertTrue(value == '\0', "Consumed password must be wiped");
         } finally { server.stop(0); }

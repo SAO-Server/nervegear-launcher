@@ -609,7 +609,7 @@ final class SaoHelmetDashboard {
                 return;
             }
             if (!SaoAccountApp.NAME.matcher(n).matches()) {
-                owner.problem.setText("! 昵称 3-16 位：字母、数字、下划线");
+                owner.problem.setText("! 昵称须为 3 至 16 位英文字母、数字或下划线。");
                 return;
             }
             // James, 7 Nov: "确定的时候弹个确认框出来".

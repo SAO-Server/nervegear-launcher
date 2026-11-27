@@ -29,12 +29,18 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.DragEvent;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
 import org.jackhuang.hmcl.sao.SaoData;
@@ -150,7 +156,7 @@ final class SaoPackApp {
                     RESULT.set(null); return;
                 }
                 RESULT.set(backend != null && !backend.isBlank() ? backend
-                        : t.getMessage() != null && !t.getMessage().isBlank() ? t.getMessage() : "校验失败");
+                        : t.getMessage() != null && !t.getMessage().isBlank() ? t.getMessage() : "导入未完成");
             }
         }));
     }
@@ -175,7 +181,7 @@ final class SaoPackApp {
                 SaoApps.W, SaoApps.H, close);
 
         Text message = SaoMotion.report(ink("", 17));
-        message.setWrappingWidth(SaoApps.W - 40);
+        message.setWrappingWidth(SaoApps.W - 64);
         Text sub = dim("", 12.5);
         HBox chips = new HBox(8);
         chips.setAlignment(Pos.CENTER_LEFT);
@@ -197,7 +203,50 @@ final class SaoPackApp {
         HBox candidate = SaoMotion.revealOne(tile(icon(SVG.DOWNLOAD, 22), new VBox(3, key("下载中找到"), candName), grow(), candInstall));
         candidate.setAlignment(Pos.CENTER_LEFT);
 
-        // Checking, failure, done.
+        // Keep the primary explanation near the top and the technical output out of the default reading path.
+        Text errorSummary = ink("", 13.5);
+        errorSummary.getStyleClass().setAll("vr-warn");
+        errorSummary.setWrappingWidth(SaoApps.W - 64);
+        Text errorAction = dim("", 12.5);
+        errorAction.setWrappingWidth(SaoApps.W - 64);
+        errorAction.visibleProperty().bind(errorAction.textProperty().isNotEmpty());
+        errorAction.managedProperty().bind(errorAction.visibleProperty());
+
+        TextArea details = new TextArea();
+        details.setEditable(false);
+        details.setWrapText(true);
+        details.setFont(Font.font("Monospaced", 11.5));
+        details.getStyleClass().addAll("vr-field", "vr-crash-summary");
+        details.setMinWidth(0);
+        details.setPrefHeight(106);
+        details.setMaxHeight(Region.USE_PREF_SIZE);
+
+        ToggleButton showDetails = chip("查看详情", null);
+        showDetails.setFocusTraversable(true);
+        showDetails.textProperty().bind(javafx.beans.binding.Bindings.when(showDetails.selectedProperty())
+                .then("收起详情").otherwise("查看详情"));
+        showDetails.visibleProperty().bind(details.textProperty().isNotEmpty());
+        showDetails.managedProperty().bind(showDetails.visibleProperty());
+        details.visibleProperty().bind(showDetails.selectedProperty().and(showDetails.visibleProperty()));
+        details.managedProperty().bind(details.visibleProperty());
+
+        Button copyDetails = button("复制详情");
+        copyDetails.setFocusTraversable(true);
+        copyDetails.visibleProperty().bind(details.visibleProperty());
+        copyDetails.managedProperty().bind(copyDetails.visibleProperty());
+        copyDetails.setOnAction(e -> {
+            ClipboardContent content = new ClipboardContent();
+            content.putString(details.getText());
+            Clipboard.getSystemClipboard().setContent(content);
+        });
+        HBox detailActions = new HBox(8, showDetails, copyDetails);
+        detailActions.visibleProperty().bind(showDetails.visibleProperty());
+        detailActions.managedProperty().bind(detailActions.visibleProperty());
+        VBox errorBox = new VBox(6, errorSummary, errorAction, detailActions, details);
+        errorBox.visibleProperty().bind(errorSummary.textProperty().isNotEmpty());
+        errorBox.managedProperty().bind(errorBox.visibleProperty());
+
+        // Checking and completion.
         Text status = SaoMotion.report(ink("", 13.5));
         // Done (已安装, 已就绪) lands with a glow, once per change (James, 14 Nov: "成功等").
         boolean[] wasOk = {false};
@@ -287,22 +336,40 @@ final class SaoPackApp {
                 candInstall.setOnAction(e -> accept(s, List.of(cand)));
             }
 
-            // Status: checking, the backend's failure, done.
+            @Nullable String rawError = busy ? null : RESULT.get();
+            if (!busy && (rawError == null || rawError.isBlank())) rawError = s.lastError().get();
+            boolean notice = SaoErrorPresentation.isNotice(rawError);
+            String detailText = "";
+            if (rawError != null && !rawError.isBlank() && !notice) {
+                String heading = pack ? "整合包操作未完成" : "启动器更新未完成";
+                var error = SaoErrorPresentation.describe(heading, rawError);
+                errorSummary.setText(error.summary());
+                errorAction.setText(error.action());
+                detailText = error.details();
+            } else {
+                errorSummary.setText("");
+                errorAction.setText("");
+            }
+            if (!detailText.equals(details.getText())) {
+                showDetails.setSelected(false);
+                details.setText(detailText);
+                details.positionCaret(0);
+            }
+
             SaoInstallProgress ip = s.installProgress().get();
             String st;
-            boolean bad = false, ok = false;
+            boolean ok = false;
             double amount = -1;
             if (busy) {
                 st = ip.stage() != SaoInstallProgress.Stage.IDLE && !ip.label().isBlank() ? ip.label() : "校验中";
                 if (ip.totalBytes() > 0) amount = (double) ip.bytesDone() / ip.totalBytes();
                 else if (ip.totalFiles() > 0) amount = (double) ip.completedFiles() / ip.totalFiles();
                 else if (s.progress().get() >= 0 && s.state().get() == SaoPackState.WORKING) amount = s.progress().get();
-            } else if (RESULT.get() != null && !RESULT.get().isEmpty()) {
-                st = "! " + RESULT.get();
-                bad = true;
-            } else if (s.lastError().get() != null) {
-                st = "! " + s.lastError().get();
-                bad = true;
+            } else if (notice && rawError != null) {
+                st = rawError;
+                ok = true;
+            } else if (!errorSummary.getText().isEmpty()) {
+                st = "";
             } else if (!pack && lu.restartRequired()) {
                 st = lu.version().isBlank() ? "已就绪" : "v" + lu.version() + " 已就绪";
                 ok = true;
@@ -311,8 +378,8 @@ final class SaoPackApp {
                 ok = true;
             } else st = "";
             status.setText(st);
-            status.getStyleClass().removeAll("vr-warn", "vr-good", "vr-ink");
-            status.getStyleClass().add(bad ? "vr-warn" : ok ? "vr-good" : "vr-ink");
+            status.getStyleClass().removeAll("vr-good", "vr-ink");
+            status.getStyleClass().add(ok ? "vr-good" : "vr-ink");
             if (ok && !wasOk[0]) SaoMotion.success(status, 0);
             wasOk[0] = ok;
             statusBar.setVisible(busy);
@@ -389,9 +456,11 @@ final class SaoPackApp {
         refresh.run();
 
         VBox top = new VBox(6, message, sub);
-        VBox content = new VBox(10, top, chips, checks, candidate, drop, statusBox);
-        VBox.setVgrow(content, Priority.ALWAYS);
-        return win.add(content, buttons);
+        VBox content = new VBox(10, top, chips, errorBox, checks, candidate, drop, statusBox);
+        content.setMinWidth(0);
+        var viewport = scroll(content);
+        viewport.setMinHeight(0);
+        return win.add(viewport, buttons);
     }
 
     /// A state word in the "good" colour.

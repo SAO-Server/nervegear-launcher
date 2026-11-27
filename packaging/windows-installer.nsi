@@ -100,7 +100,7 @@ Function ${PREFIX}WaitForLauncher
   busy:
   System::Free $1
   System::Call 'kernel32::CloseHandle(p r0)'
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "请先关闭启动器和游戏再更新" /SD IDCANCEL IDRETRY retry
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "启动器或游戏仍在运行。请关闭后选择「重试」。" /SD IDCANCEL IDRETRY retry
   Abort
   finished:
   System::Free $1
@@ -109,7 +109,7 @@ Function ${PREFIX}WaitForLauncher
   allocation_failed:
   System::Call 'kernel32::CloseHandle(p r0)'
   failed:
-  MessageBox MB_OK|MB_ICONSTOP "无法检查启动器是否正在运行，请重试。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "无法确认启动器或游戏是否已退出。请关闭相关窗口后重新运行安装程序。" /SD IDOK
   Abort
 FunctionEnd
 !macroend
@@ -135,7 +135,7 @@ Function CheckWritable
   IfFileExists "$INSTDIR\uninstall.exe" occupied
   Goto edition_ok
   occupied:
-  MessageBox MB_OK|MB_ICONSTOP "这里已有正式版或其他程序，请为 Beta 选择独立文件夹。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "所选文件夹已包含正式版或其他程序。请为测试版选择独立的安装位置。" /SD IDOK
   Abort
   edition_ok:
 !endif
@@ -143,7 +143,7 @@ Function CheckWritable
   CreateDirectory "$INSTDIR"
   FileOpen $0 "$INSTDIR\.nervegear-write-test" w
   ${If} ${Errors}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "这个文件夹不能写入，换一个。" /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "无法写入所选文件夹。请选择具有写入权限的安装位置。" /SD IDOK
     Abort
   ${EndIf}
   FileClose $0
@@ -154,7 +154,7 @@ Function CheckWritable
   System::Call 'kernel32::GetVolumeInformationW(w r1, p 0, i 0, p 0, p 0, p 0, w .r2, i ${NSIS_MAX_STRLEN}) i.r0'
   StrCmp $0 0 probe_failed
   StrCmp $2 "NTFS" check_space
-  MessageBox MB_OK|MB_ICONEXCLAMATION "这个盘是 $2 格式，不能装在这里（需要 NTFS）。" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "所选磁盘使用 $2 格式。请在 NTFS 磁盘上选择安装位置。" /SD IDOK
   Abort
   check_space:
   System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .r3, p 0, p 0) i.r0'
@@ -164,10 +164,10 @@ Function CheckWritable
   System::Int64Op $3 >= $0
   Pop $0
   StrCmp $0 1 done
-  MessageBox MB_OK|MB_ICONEXCLAMATION "剩余空间不足以安装启动器，请释放空间或选择其他文件夹。" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "磁盘可用空间不足。请释放空间，或更换安装位置。" /SD IDOK
   Abort
   probe_failed:
-  MessageBox MB_OK|MB_ICONSTOP "无法检查磁盘格式或剩余空间，请换一个本地文件夹。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "无法检查所选磁盘的格式或可用空间。请在本地 NTFS 磁盘上重新选择安装位置。" /SD IDOK
   Abort
   done:
 FunctionEnd
@@ -248,15 +248,15 @@ Section "Install"
   !insertmacro RESTORE "README-zh.txt"
   RMDir "$INSTDIR\.nervegear-update-old"
   RMDir /r "$INSTDIR\.nervegear-update-new"
-  MessageBox MB_OK|MB_ICONSTOP "无法更新文件，已尝试恢复原版本。请关闭启动器和游戏后重试；若仍失败，请保留 .nervegear-update-old 文件夹。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "更新未完成。安装程序已尝试恢复原版本。请关闭启动器和游戏后重试。若问题持续，请保留 .nervegear-update-old 文件夹并联系维护团队。" /SD IDOK
   Abort
   extraction_failed:
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\.nervegear-update-new"
-  MessageBox MB_OK|MB_ICONSTOP "无法解压更新，原版本未修改。请检查剩余空间后重试。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "无法解压更新，原版本仍可使用。请检查磁盘可用空间，或重新下载安装程序。" /SD IDOK
   Abort
   recovery_needed:
-  MessageBox MB_OK|MB_ICONSTOP "发现未完成的更新，请先恢复 .nervegear-update-old 中的原版本。游戏和存档未修改。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "检测到未完成的更新。请先从 .nervegear-update-old 文件夹恢复原版本，再重新运行安装程序。" /SD IDOK
   Abort
   installed:
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"

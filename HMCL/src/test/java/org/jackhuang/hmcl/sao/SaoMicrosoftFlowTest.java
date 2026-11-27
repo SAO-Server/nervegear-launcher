@@ -114,7 +114,8 @@ class SaoMicrosoftFlowTest {
         Transport transport = new Transport();
         SaoMicrosoftFlow flow = new SaoMicrosoftFlowEngine(() -> transport, Runnable::run, url -> { }, 80);
         await(flow, SaoMicrosoftFlow.Kind.FAILED);
-        assertEquals("登录超时", flow.state().get().message()); assertTrue(transport.closed.await(3, TimeUnit.SECONDS));
+        assertEquals("Microsoft 登录超时。请重试并在浏览器中完成授权。", flow.state().get().message());
+        assertTrue(transport.closed.await(3, TimeUnit.SECONDS));
         transport.release.countDown(); assertEquals(0, transport.installs.get());
     }
 
@@ -146,7 +147,7 @@ class SaoMicrosoftFlowTest {
         };
         SaoMicrosoftFlow flow = new SaoMicrosoftFlowEngine(() -> broken, Runnable::run, url -> fail("Unexpected browser"), 5000);
         await(flow, SaoMicrosoftFlow.Kind.FAILED);
-        assertEquals("网络连接失败，请重试", flow.state().get().message());
+        assertEquals("暂时无法连接 Microsoft 登录服务。请确认网络可用后重试。", flow.state().get().message());
         assertTrue(closed.await(3, TimeUnit.SECONDS));
     }
 
@@ -170,16 +171,21 @@ class SaoMicrosoftFlowTest {
 
     /// Known provider failures map to fixed Chinese messages; arbitrary secrets never reach the state.
     @Test void safeErrorMapping() {
-        assertEquals("登录配置有误，请联系管理员", SaoMicrosoftFlows.error(new ServerDisconnectException(
+        assertEquals("Microsoft 登录配置有误。请联系管理员。", SaoMicrosoftFlows.error(new ServerDisconnectException(
                 new RemoteAuthenticationException("invalid_request", "redirect_uri SECRET", ""))));
-        assertEquals("这个微软账号还没有购买 Minecraft", SaoMicrosoftFlows.error(new MicrosoftService.MinecraftJavaEditionProfileNotFoundException()));
-        assertEquals("网络连接失败，请重试", SaoMicrosoftFlows.error(new IOException("SECRET")));
-        assertEquals("你所在的国家或地区不受 XBOX Live 的支持。", SaoMicrosoftFlows.error(
+        assertEquals("此账号还没有 Minecraft Java 版游戏档案。请在 Minecraft 官网创建后重试。",
+                SaoMicrosoftFlows.error(new MicrosoftService.MinecraftJavaEditionProfileNotFoundException()));
+        assertEquals("此 Microsoft 账号没有 Minecraft Java 版使用资格。请换用拥有 Java 版的账号。",
+                SaoMicrosoftFlows.error(new MicrosoftService.MinecraftJavaEditionLicenseNotFoundException()));
+        assertEquals("暂时无法连接 Microsoft 登录服务。请确认网络可用后重试。", SaoMicrosoftFlows.error(new IOException("SECRET")));
+        assertEquals("无法与 Microsoft 登录服务建立安全连接。请检查系统时间后重试。",
+                SaoMicrosoftFlows.error(new javax.net.ssl.SSLHandshakeException("SECRET")));
+        assertEquals("Xbox Live 在此账号所在地区不可用。请检查 Microsoft 账号的地区设置。", SaoMicrosoftFlows.error(
                 new MicrosoftService.XboxAuthorizationException(MicrosoftService.XboxAuthorizationException.COUNTRY_UNAVAILABLE, "SECRET")));
         assertTrue(SaoMicrosoftFlows.error(new MicrosoftService.XboxAuthorizationException(
                 MicrosoftService.XboxAuthorizationException.ADD_FAMILY, "SECRET")).contains("家庭"));
         assertTrue(SaoMicrosoftFlows.error(new MicrosoftService.XboxAuthorizationException(
                 MicrosoftService.XboxAuthorizationException.MISSING_XBOX_ACCOUNT, "SECRET")).contains("游戏档案"));
-        assertEquals("Microsoft 登录失败，请重试", SaoMicrosoftFlows.error(new RuntimeException("access_token=SECRET")));
+        assertEquals("Microsoft 登录未完成。请重试，如果仍失败请导出日志。", SaoMicrosoftFlows.error(new RuntimeException("access_token=SECRET")));
     }
 }

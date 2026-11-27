@@ -89,7 +89,7 @@ Function .onInit
   selected:
   Return
   unavailable:
-  MessageBox MB_OK|MB_ICONEXCLAMATION "已有补丁程序正在运行，请关闭后重试。" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "已有更新程序正在运行。请关闭该程序后重试。" /SD IDOK
   SetErrorLevel 1
   Abort
 FunctionEnd
@@ -102,7 +102,7 @@ FunctionEnd
 Function DirectoryLeave
   Call IdentifyTarget
   StrCmp $TargetExe "" 0 done
-  MessageBox MB_OK|MB_ICONEXCLAMATION "请选择现有的 NerveGear 正式版目录。此补丁适用于 ${VERSION} 或更旧的原生启动器。" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "所选位置没有此补丁支持的 NerveGear 正式版。请选择已安装 ${VERSION} 或更早版本的启动器文件夹。" /SD IDOK
   Abort
   done:
 FunctionEnd
@@ -153,13 +153,13 @@ Function WaitForLauncher
   busy:
   System::Free $1
   System::Call 'kernel32::CloseHandle(p r0)'
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "请先关闭正在运行的 NerveGear，再点重试。" /SD IDCANCEL IDRETRY retry
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "NerveGear 启动器或游戏仍在运行。请关闭后选择「重试」。" /SD IDCANCEL IDRETRY retry
   SetErrorLevel 1
   Abort
   allocation_failed:
   System::Call 'kernel32::CloseHandle(p r0)'
   query_failed:
-  MessageBox MB_OK|MB_ICONSTOP "无法确认 NerveGear 已关闭，补丁未应用。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "无法确认 NerveGear 是否已退出。请关闭启动器和游戏后重新运行更新程序。" /SD IDOK
   SetErrorLevel 1
   Abort
 FunctionEnd
@@ -206,13 +206,13 @@ Section "Patch"
   Goto done
 
   invalid_target:
-  MessageBox MB_OK|MB_ICONSTOP "找不到现有的 NerveGear 正式版，补丁未应用。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "未找到已安装的 NerveGear 正式版。请重新选择启动器所在的文件夹。" /SD IDOK
   SetErrorLevel 2
   Abort
   patch_failed:
   StrCmp $Stage "" +2
   Delete "$Stage"
-  MessageBox MB_OK|MB_ICONSTOP "补丁未应用。请关闭 NerveGear 并确认启动器文件夹可写，再重试。" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "无法写入更新文件。请关闭启动器和游戏，确认安装位置可写后重试。" /SD IDOK
   SetErrorLevel 3
   Abort
   done:

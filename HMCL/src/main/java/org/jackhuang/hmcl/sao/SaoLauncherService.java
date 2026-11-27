@@ -40,6 +40,11 @@ import java.util.concurrent.CompletableFuture;
 /// Skin validation/storage and small settings accessors are synchronous.
 @NotNullByDefault
 public interface SaoLauncherService {
+    /// Applies the same privacy filter as exported logs before displaying support details.
+    static String sanitizeDiagnostic(String text) {
+        return SaoGameLogs.sanitize(text);
+    }
+
     /// Transient contention, displayed only while the backend still reports the running task.
     @NotNullByDefault
     final class OperationBusyException extends java.io.IOException {

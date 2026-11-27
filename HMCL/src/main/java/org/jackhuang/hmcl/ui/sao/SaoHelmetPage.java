@@ -441,7 +441,12 @@ public final class SaoHelmetPage extends StackPane {
         service.stepLabel().addListener((o, a, b) -> refreshState());
         service.lastError().addListener((var o, @Nullable var a, @Nullable var b) -> {
             refreshState();
-            if (b != null && !b.isBlank()) SaoDialogs.failure(service, b);
+            if (b == null || b.isBlank()) return;
+            if (SaoErrorPresentation.isNotice(b)) {
+                exportToast(b);
+            } else if (packWin == null || app != packWin) {
+                SaoDialogs.failure(service, b);
+            }
         });
         javafx.application.Platform.runLater(() -> SaoDialogs.previousCrash(service));
         service.updateStatus().addListener((o, a, b) -> refreshState());
@@ -1272,7 +1277,7 @@ public final class SaoHelmetPage extends StackPane {
             autoLogging = false;
             if (err != null) startupPending = false;
             dashboard.refreshAccount();
-            if (err != null) problem.setText("! " + SaoSkinApp.message(err) + "，请重新登录");
+            if (err != null) problem.setText("! " + SaoSkinApp.message(err));
         }));
     }
 
@@ -1348,8 +1353,8 @@ public final class SaoHelmetPage extends StackPane {
         // Messages that follow a state go when the state goes (a launcher update installed, a BLOCK cleared).
         @Nullable String auto = u.launcherBlocked() ? "! " + u.message() : block != null ? "! " + block
                 : s == SaoPackState.FAILED && ip.stage() == org.jackhuang.hmcl.sao.SaoInstallProgress.Stage.FAILED && !ip.failures().isEmpty()
-                ? "! 下载失败 · " + ip.failures().size() + " 个文件" + (err != null ? " · " + err : "")
-                : s == SaoPackState.FAILED && err != null ? "! " + err : null;
+                ? "! " + ip.failures().size() + " 个文件未能下载"
+                : s == SaoPackState.FAILED && err != null ? "! " + SaoErrorPresentation.describe(err).summary() : null;
         if (auto != null) {
             problem.setText(auto);
             autoProblem = auto;
@@ -1361,7 +1366,7 @@ public final class SaoHelmetPage extends StackPane {
         boolean missingLocation = service.readiness().get().action() == org.jackhuang.hmcl.sao.SaoReadiness.Action.NONE
                 && service.readiness().get().reason().contains("找不到");
         boolean locationProblem = missingLocation || err != null && err.contains("空间不够");
-        locationRecovery.setText(missingLocation ? "重新选择游戏位置" : "换个盘");
+        locationRecovery.setText(missingLocation ? "重新选择游戏位置" : "更换安装位置");
         locationRecovery.setVisible(locationProblem); locationRecovery.setManaged(locationProblem);
         start.setDisable(missingLocation);
         // First run with no pack: the 安装整合包 window comes up by itself, once.
@@ -1415,14 +1420,14 @@ public final class SaoHelmetPage extends StackPane {
     /// 登录: the name and the password (or the remembered one).
     void login() {
         if (autoLogging) {
-            problem.setText("! 正在登录，稍等");
+            problem.setText("! 正在登录账号");
             return;
         }
         String n = name.getText().strip();
         // James, 8 Nov: "登录的时候可以Username/邮箱 登录".
         boolean mail = n.indexOf('@') > 0 && n.length() <= 254;
         if (!mail && !SaoAccountApp.NAME.matcher(n).matches()) {
-            problem.setText("! 填用户名或邮箱");
+            problem.setText("! 请输入用户名或邮箱");
             SaoMotion.shake(name);
             return;
         }
@@ -1487,7 +1492,7 @@ public final class SaoHelmetPage extends StackPane {
         if (clockProblem != null) { problem.setText("! " + clockProblem); return; }
         SaoData.@Nullable OathAccount a = service.oathAccount().get();
         if (a == null) {
-            problem.setText(autoLogging || microsoftSigningIn() ? "! 正在登录，稍等" : "! 先登录 ARGUS ID");
+            problem.setText(autoLogging || microsoftSigningIn() ? "! 正在登录账号" : "! 请先登录 ARGUS ID");
             return;
         }
         joinAs(a);
@@ -1496,13 +1501,13 @@ public final class SaoHelmetPage extends StackPane {
     /// Starts with the signed-in 誓约 account, unless its mailbox check ran out.
     private void joinAs(SaoData.OathAccount a) {
         if (a.mustRename()) {
-            problem.setText("! 昵称已被正版玩家使用，请更换昵称");
+            problem.setText("! 当前昵称已被正版账号使用。请更换昵称后继续。");
             editingName = true;
             dashboard.refreshAccount();
             return;
         }
         if (a.locked()) {
-            problem.setText("! 邮箱验证已过期，验证后才能进游戏");
+            problem.setText("! 邮箱验证已过期。请完成验证后进入游戏。");
             openAccount(SaoAccountApp.Page.VERIFY);
             return;
         }
@@ -1523,7 +1528,7 @@ public final class SaoHelmetPage extends StackPane {
         if (now == SaoPackState.WORKING || now == SaoPackState.CHECKING) {
             org.jackhuang.hmcl.sao.SaoInstallProgress ip = service.installProgress().get();
             String doing = now == SaoPackState.CHECKING ? "检查文件" : !ip.label().isBlank() ? ip.label() : service.stepLabel().get();
-            notice("! 正在" + (doing.isBlank() ? "准备" : doing) + "，完成后再按 Link Start");
+            notice("! 正在" + (doing.isBlank() ? "准备" : doing) + "。请在当前操作完成后选择「Link Start」。");
             return;
         }
         if (HANDOFF) {

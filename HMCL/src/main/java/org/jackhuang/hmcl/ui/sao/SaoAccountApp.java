@@ -113,20 +113,20 @@ final class SaoAccountApp {
             go.setOnAction(e -> {
                 String n = name.getText().strip(), m = email.getText().strip();
                 if (!NAME.matcher(n).matches()) {
-                    problem.setText("! 昵称 3-16 位：字母、数字、下划线");
+                    problem.setText("昵称须为 3–16 位，可使用字母、数字和下划线。");
                     return;
                 }
                 if (!EMAIL.matcher(m).matches()) {
-                    problem.setText("! 邮箱格式不对");
+                    problem.setText("邮箱地址格式不正确。请检查邮箱地址。");
                     return;
                 }
                 @Nullable String weak = passwordProblem(pw.getText());
                 if (weak != null) {
-                    problem.setText("! " + weak);
+                    problem.setText(weak);
                     return;
                 }
                 if (!pw.getText().equals(again.getText())) {
-                    problem.setText("! 两次密码不一样");
+                    problem.setText("两次输入的密码不一致。请重新输入。");
                     return;
                 }
                 char[] p = pw.getText().toCharArray();
@@ -166,7 +166,7 @@ final class SaoAccountApp {
             go.setDefaultButton(true);
             go.setOnAction(e -> {
                 if (code.getText().length() != 6) {
-                    problem.setText("! 验证码是 6 位数字");
+                    problem.setText("请输入邮件中的 6 位数字验证码。");
                     return;
                 }
                 call(go, problem, () -> s.oathVerify(code.getText()), () -> go(Page.MANAGE));
@@ -214,11 +214,11 @@ final class SaoAccountApp {
             send.setOnAction(e -> {
                 String n = name.getText().strip();
                 if (n.contains("@")) {
-                    problem.setText("! 这里填用户名，不是邮箱");
+                    problem.setText("请输入要找回密码的 ARGUS 游戏昵称。");
                     return;
                 }
                 if (!NAME.matcher(n).matches()) {
-                    problem.setText("! 先填用户名");
+                    problem.setText("请输入 3–16 位游戏昵称，可使用字母、数字和下划线。");
                     return;
                 }
                 call(send, problem, () -> s.oathForgot(n), () -> {
@@ -231,16 +231,16 @@ final class SaoAccountApp {
             go.disableProperty().bind(second.disabledProperty());
             go.setOnAction(e -> {
                 if (code.getText().strip().length() != 6) {
-                    problem.setText("! 验证码是 6 位数字");
+                    problem.setText("请输入邮件中的 6 位数字验证码。");
                     return;
                 }
                 @Nullable String weak = passwordProblem(pw.getText());
                 if (weak != null) {
-                    problem.setText("! " + weak);
+                    problem.setText(weak);
                     return;
                 }
                 if (!pw.getText().equals(again.getText())) {
-                    problem.setText("! 两次密码不一样");
+                    problem.setText("两次输入的密码不一致。请重新输入。");
                     return;
                 }
                 char[] p = pw.getText().toCharArray();
@@ -275,7 +275,7 @@ final class SaoAccountApp {
             changeMail.setOnAction(e -> {
                 String m = email.getText().strip();
                 if (!EMAIL.matcher(m).matches()) {
-                    problem.setText("! 邮箱格式不对");
+                    problem.setText("邮箱地址格式不正确。请检查邮箱地址。");
                     return;
                 }
                 char[] p = mailPw.getText().toCharArray();
@@ -291,7 +291,7 @@ final class SaoAccountApp {
             rename.setOnAction(e -> {
                 String n = newName.getText().strip();
                 if (!NAME.matcher(n).matches()) {
-                    problem.setText("! 昵称 3-16 位：字母、数字、下划线");
+                    problem.setText("昵称须为 3–16 位，可使用字母、数字和下划线。");
                     return;
                 }
                 call(rename, problem, () -> s.oathRename(n), () -> go(Page.MANAGE));
@@ -302,16 +302,16 @@ final class SaoAccountApp {
             Button changePw = button("改密码");
             changePw.setOnAction(e -> {
                 if (old.getText().isEmpty() || neu.getText().isEmpty()) {
-                    problem.setText("! 填好当前密码和新密码");
+                    problem.setText("请填写当前密码和新密码。");
                     return;
                 }
                 @Nullable String weak = passwordProblem(neu.getText());
                 if (weak != null) {
-                    problem.setText("! 新" + weak);
+                    problem.setText("新" + weak);
                     return;
                 }
                 if (!neu.getText().equals(again.getText())) {
-                    problem.setText("! 两次新密码不一样");
+                    problem.setText("两次输入的新密码不一致。请重新输入。");
                     return;
                 }
                 char[] o = old.getText().toCharArray(), n = neu.getText().toCharArray();
@@ -374,7 +374,7 @@ final class SaoAccountApp {
                 for (char[] p : wipe) Arrays.fill(p, '\0');
                 b.setDisable(false);
                 if (err == null) then.run();
-                else problem.setText("! " + SaoSkinApp.message(err));
+                else problem.setText(SaoSkinApp.message(err, "账号操作未完成。请重试，如果仍失败，请导出日志。"));
             }));
         }
     }
@@ -409,16 +409,14 @@ final class SaoAccountApp {
         return null;
     }
 
-    /// Runs immediately for an existing account, otherwise after the presented backend flow succeeds.
-    /// The account server's own rule (sao_auth Passwords.valid, minPasswordLength set to 8 on the live server, James 15 Nov "8位吧"): 8-128
-    /// characters, no spaces. Checked here so a player sees why, not "账号操作失败" (姜尚真, 15 Nov).
+    /// Checks the password length and character rules before submitting the form.
     static @Nullable String passwordProblem(String password) {
-        if (password.isEmpty()) return "请设置密码";
-        if (password.length() < 8) return "密码至少 8 位";
-        if (password.length() > 128) return "密码最多 128 位";
+        if (password.isEmpty()) return "请设置密码。";
+        if (password.length() < 8) return "密码太短，请输入至少 8 位。";
+        if (password.length() > 128) return "密码太长，请限制在 128 位以内。";
         for (int i = 0; i < password.length(); i++) {
             char c = password.charAt(i);
-            if (Character.isWhitespace(c) || Character.isISOControl(c) || Character.isSurrogate(c)) return "密码不能有空格或特殊符号";
+            if (Character.isWhitespace(c) || Character.isISOControl(c) || Character.isSurrogate(c)) return "密码中有不支持的字符。请移除空白、表情或不可见字符。";
         }
         return null;
     }

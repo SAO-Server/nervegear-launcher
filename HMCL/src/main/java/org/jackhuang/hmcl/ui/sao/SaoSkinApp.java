@@ -118,6 +118,7 @@ final class SaoSkinApp {
         viewBar.setAlignment(Pos.CENTER_LEFT);
 
         Text status = dim("", 12);
+        status.setWrappingWidth(Editor.wOf(view) - 20);
         // James, 14 Nov: 穿上 is the main action, so it is the wide orange one and 编辑 the plain one.
         Button edit = button("编辑");
         Runnable openEdit = () -> openEditor(view, () -> {
@@ -131,7 +132,7 @@ final class SaoSkinApp {
         HBox.setHgrow(apply, Priority.ALWAYS);
         apply.setOnAction(e -> {
             if (s.oathAccount().get() == null) {
-                status.setText("! 先登录 ARGUS ID");
+                status.setText("请先登录 ARGUS ID，再更换皮肤。");
                 return;
             }
             try {
@@ -141,7 +142,7 @@ final class SaoSkinApp {
                 status.setText("上传中…");
                 s.uploadSkin(tmp, view.slim).whenComplete((ok, err) -> javafx.application.Platform.runLater(() -> {
                     apply.setDisable(false);
-                    status.setText(err == null ? "已穿上" : "! " + message(err));
+                    status.setText(err == null ? "已穿上" : message(err, "未能上传皮肤。请重新选择图片后重试。"));
                     try {
                         Files.deleteIfExists(tmp);
                     } catch (IOException ignored) {
@@ -149,7 +150,7 @@ final class SaoSkinApp {
                     }
                 }));
             } catch (IOException ex) {
-                status.setText("! 上传失败");
+                status.setText("无法准备皮肤文件。请检查磁盘空间后重试。");
             }
         });
         HBox actions = new HBox(8, apply, edit);
@@ -174,7 +175,7 @@ final class SaoSkinApp {
             s.syncMicrosoftSkin().whenComplete((ok, err) -> javafx.application.Platform.runLater(() -> {
                 syncPremium.setDisable(false);
                 if (err != null) {
-                    status.setText("! " + message(err));
+                    status.setText(message(err, "未能同步 Microsoft 皮肤。请稍后重试。"));
                     return;
                 }
                 @org.jetbrains.annotations.Nullable Path worn = s.oathSkin() != null ? s.oathSkin() : s.skin();
@@ -205,8 +206,10 @@ final class SaoSkinApp {
                 s.saveSkin(n, view.png(), view.slim);
                 name.clear();
                 status.setText("已存入");
-            } catch (IllegalArgumentException | IOException ex) {
-                status.setText("! 存不进去");
+            } catch (IllegalArgumentException ex) {
+                status.setText("无法存入皮肤库。请检查皮肤名称和图片。");
+            } catch (IOException ex) {
+                status.setText("无法写入皮肤库。请检查磁盘空间后重试。");
             }
         });
         VBox library = SaoApps.live(s.savedSkins(), k -> libraryRow(s, view, k, arms, slim, classic, status),
@@ -220,7 +223,7 @@ final class SaoSkinApp {
             if (f == null) return;
             Image img = new Image(f.toURI().toString());
             if (img.isError() || !SkinHelper.isSkin(img)) {
-                status.setText("! 要 64×64 的 PNG");
+                status.setText("无法读取皮肤。请尝试有效的 64×64 或 64×32 PNG 图片。");
                 return;
             }
             view.snapshot();
@@ -239,7 +242,7 @@ final class SaoSkinApp {
                 Files.write(f.toPath(), view.png());
                 status.setText("已导出");
             } catch (IOException ex) {
-                status.setText("! 导出失败");
+                status.setText("无法保存导出的皮肤。请选择可写入的文件夹后重试。");
             }
         });
         Button reset = button("默认");
@@ -502,10 +505,20 @@ final class SaoSkinApp {
         return l;
     }
 
-    /// The message of a failed account call.
+    /// The public message of a failed account call.
     static String message(Throwable err) {
-        Throwable t = err instanceof CompletionException && err.getCause() != null ? err.getCause() : err;
-        return t instanceof SaoAccountException a ? a.getMessage() : "连接账号服务器失败";
+        return message(err, "账号操作未完成。请重试，如果仍失败，请导出日志。");
+    }
+
+    /// Shows the curated account message or an operation-specific fallback for unexpected failures.
+    static String message(Throwable err, String fallback) {
+        Throwable cause = err;
+        for (int depth = 0; depth < 8 && cause instanceof CompletionException; depth++) {
+            @Nullable Throwable nested = cause.getCause();
+            if (nested == null) break;
+            cause = nested;
+        }
+        return cause instanceof SaoAccountException account ? account.getMessage() : fallback;
     }
 
     /// An ARGB int as a colour.

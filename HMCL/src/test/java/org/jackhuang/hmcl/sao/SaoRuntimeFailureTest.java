@@ -70,12 +70,14 @@ final class SaoRuntimeFailureTest {
         assertSame(failure, SaoGameBridge.runtimeDownloadFailure(failure));
     }
 
-    /// Online launch failures show the launcher's own reason; unknown failures keep the type and hint.
+    /// Online launch failures retain the curated message or a diagnostic category for presentation.
     @Test void launchFailureShowsCuratedReason() {
         Exception wrapped = new RuntimeException("wrapper", new SaoAccountException("登录已失效，请重新登录", "invalidSession"));
         assertEquals("Link Start 失败：登录已失效，请重新登录", SaoPackEngine.launchFailure(wrapped));
-        assertEquals("Link Start 失败（IllegalStateException）。请检查账户、网络和 Java 17 设置。",
+        assertEquals("Link Start 失败：IllegalStateException",
                 SaoPackEngine.launchFailure(new IllegalStateException("token abc")));
+        assertEquals("Link Start 失败：UnknownHostException",
+                SaoPackEngine.launchFailure(new IOException(new java.net.UnknownHostException("internal.example"))));
     }
 
     /// A maintenance notice or sequence bump does not count as a new release for dropped files.

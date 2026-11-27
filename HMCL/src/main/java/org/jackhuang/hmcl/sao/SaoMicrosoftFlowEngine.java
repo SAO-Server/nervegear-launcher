@@ -69,7 +69,7 @@ final class SaoMicrosoftFlowEngine implements SaoMicrosoftFlow {
     /// Starts browser authentication with a deadline covering all mode switches.
     SaoMicrosoftFlowEngine(Supplier<Transport> factory, Consumer<Runnable> ui, Consumer<String> browser, long timeoutMillis) {
         this.factory = factory; this.ui = ui; this.browser = browser;
-        timer.schedule(() -> finish(Kind.FAILED, "登录超时"), timeoutMillis, TimeUnit.MILLISECONDS);
+        timer.schedule(() -> finish(Kind.FAILED, SaoMicrosoftFlows.TIMEOUT), timeoutMillis, TimeUnit.MILLISECONDS);
         start(false);
     }
 

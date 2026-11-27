@@ -243,11 +243,12 @@ final class SaoMicrosoftApp {
             return SaoAccountApp.form(h);
         }
 
+        /// Shows the reason and the available authorization methods after a failed attempt.
         private Node failed(State s) {
-            Text head = ink("没有登录上", 18);
+            Text head = ink("Microsoft 登录失败", 18);
             SaoUiKit.font(head, 18, true);
             Text why = SaoAccountApp.warn();
-            why.setText("! " + (s.message().isEmpty() ? "登录失败，请重试" : s.message()));
+            why.setText(s.message().isEmpty() ? "登录未完成。请重试或换用手机扫码。" : s.message());
             Button retry = accent("重试");
             retry.setOnAction(e -> begin());
             Button phone = button("用手机扫码");

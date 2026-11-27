@@ -54,8 +54,8 @@ class SaoClockAndSpaceTest {
             now.set(SERVER + delta);
             SaoAccountException error = assertThrows(SaoAccountException.class, clock::requireCorrect);
             assertEquals("clockSkew", error.code());
-            assertTrue(error.getMessage().contains("电脑时间不对（差了 "));
-            assertTrue(error.getMessage().endsWith("请在 Windows 设置里打开'自动设置时间'后重试"));
+            assertTrue(error.getMessage().contains("设备时间与服务器相差 "));
+            assertTrue(error.getMessage().endsWith("请在系统设置中启用自动设置时间，同步后重试。"));
         }
     }
 

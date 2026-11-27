@@ -651,18 +651,23 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     /// Validates the exact ephemeral name without persisting it or consulting ARGUS ID.
     @Override public void linkStartOffline(String name) { launch.linkStartOffline(name); }
 
-    /// Online launch failure text: the launcher's own Chinese reason from the cause chain when there is one, else the
-    /// exception type with the usual hint.
+    /// Retains the specific reported reason for the launcher and leaves detailed traces in the logs.
     static String launchFailure(Throwable failure) {
         @Nullable String clockProblem = SaoClockCheck.SYSTEM.currentProblem();
         if (clockProblem != null) return clockProblem;
         @Nullable Throwable cause = failure;
+        String diagnostic = failure.getClass().getSimpleName();
         for (int depth = 0; cause != null && depth < 10; depth++, cause = cause.getCause()) {
             @Nullable String message = cause.getMessage();
             if (message != null && message.length() <= 120 && message.indexOf('\n') < 0 && message.codePoints().anyMatch(c -> c >= 0x4E00 && c <= 0x9FFF))
                 return "Link Start 失败：" + message;
+            if (cause instanceof java.net.UnknownHostException || cause instanceof java.net.ConnectException
+                    || cause instanceof java.net.SocketTimeoutException || cause instanceof java.net.http.HttpTimeoutException
+                    || cause instanceof javax.net.ssl.SSLException || cause instanceof java.nio.file.AccessDeniedException
+                    || cause instanceof java.nio.file.NoSuchFileException)
+                diagnostic = cause.getClass().getSimpleName();
         }
-        return "Link Start 失败（" + failure.getClass().getSimpleName() + "）。请检查账户、网络和 Java 17 设置。";
+        return "Link Start 失败：" + diagnostic;
     }
 
     /// Whether two policies name the same pack, quick updates, patch origin and launcher release; a maintenance notice or sequence

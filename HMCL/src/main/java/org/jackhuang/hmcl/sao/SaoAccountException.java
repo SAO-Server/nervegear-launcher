@@ -26,6 +26,27 @@ import org.jetbrains.annotations.NotNullByDefault;
 public final class SaoAccountException extends Exception {
     /// What went wrong, for the API's error code, so the screen can react (for example `needVerify`).
     private final String code;
+    /// The phase that failed when the problem occurred in the account transport.
+    private final TransportReason transportReason;
+
+    /// Stable transport categories for presentation. Account policy continues to use [#code()].
+    @NotNullByDefault
+    public enum TransportReason {
+        /// The operation returned an account error or no transport category is available.
+        NONE,
+        /// The endpoint hostname could not be resolved.
+        DNS,
+        /// The connection or response exceeded its deadline.
+        TIMEOUT,
+        /// The secure connection could not be established.
+        TLS,
+        /// The endpoint connection failed for another reason.
+        CONNECTION,
+        /// The server returned a temporary failure status.
+        HTTP,
+        /// The server returned a response the launcher could not read.
+        INVALID_RESPONSE
+    }
 
     /// A failure with a message and no code.
     ///
@@ -39,12 +60,23 @@ public final class SaoAccountException extends Exception {
     /// @param message shown to the player
     /// @param code    the API's error code, or empty
     public SaoAccountException(String message, String code) {
+        this(message, code, TransportReason.NONE);
+    }
+
+    /// A failure with a public message, API code, and transport category.
+    SaoAccountException(String message, String code, TransportReason transportReason) {
         super(message, null, false, false);
         this.code = code;
+        this.transportReason = transportReason;
     }
 
     /// The API's error code, or empty.
     public String code() {
         return code;
+    }
+
+    /// The known transport category, if the failure originated in the account HTTP request.
+    public TransportReason transportReason() {
+        return transportReason;
     }
 }

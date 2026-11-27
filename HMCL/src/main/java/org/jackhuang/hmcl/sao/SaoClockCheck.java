@@ -64,7 +64,7 @@ public final class SaoClockCheck {
         double delta = (double) wall.getAsLong() - sample.serverMillis() - elapsed;
         if (Math.abs(delta) <= LIMIT) return null;
         long minutes = Math.max(1, Math.round(Math.abs(delta) / 60_000));
-        return "电脑时间不对（差了 " + minutes + " 分钟），请在 Windows 设置里打开'自动设置时间'后重试";
+        return "设备时间与服务器相差 " + minutes + " 分钟。请在系统设置中启用自动设置时间，同步后重试。";
     }
 
     /// Exposes session evidence to the pre-login Link Start screen without performing network or disk work.

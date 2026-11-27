@@ -186,12 +186,11 @@ final class SaoApps {
     }
 
     /// Shows an action's outcome in its window: a short word on success, the reason on failure (then `undo`).
-    private static void report(java.util.concurrent.CompletableFuture<Void> action, Text status, String done, @Nullable Runnable undo) {
+    private static void report(java.util.concurrent.CompletableFuture<Void> action, Text status, String done, String failed, @Nullable Runnable undo) {
         status.setText("");
         action.whenComplete((ignored, failure) -> javafx.application.Platform.runLater(() -> {
             if (failure == null) { status.setText(done); return; }
-            Throwable cause = failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null ? failure.getCause() : failure;
-            status.setText("! " + java.util.Objects.toString(cause.getMessage(), "操作失败"));
+            status.setText(SaoErrorPresentation.describe(failed, failure).inline());
             if (undo != null) undo.run();
         }));
     }
@@ -225,7 +224,7 @@ final class SaoApps {
                 status.setText("正在检查位置；已有游戏会复制并校验，可能需要几分钟");
                 service.chooseGameLocation(folder).whenComplete((unused, failure) -> javafx.application.Platform.runLater(() -> {
                     move.setDisable(false); pick.setDisable(false); target.setDisable(false);
-                    status.setText(failure == null ? "游戏位置已切换" : failure.getMessage()); refresh.run();
+                    status.setText(failure == null ? "游戏位置已切换" : SaoErrorPresentation.describe("无法更换游戏位置", failure).inline()); refresh.run();
                 }));
             } catch (java.nio.file.InvalidPathException invalid) { status.setText("文件夹路径无效：" + invalid.getReason()); }
         });
@@ -295,7 +294,7 @@ final class SaoApps {
                 if (failure == null) status.setText(selected.isEmpty() ? "已关闭其他目录复用" : "已保存；安装时自动校验并复制可用文件");
                 else {
                     Throwable cause = failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null ? failure.getCause() : failure;
-                    status.setText(java.util.Objects.toString(cause.getMessage(), "目录不可用，请重新选择"));
+                    status.setText(SaoErrorPresentation.describe("无法使用所选游戏位置", cause).inline());
                 }
             }));
         });
@@ -528,11 +527,12 @@ final class SaoApps {
         Button cancel = button("取消");
         Button go = button("卸载");
         go.getStyleClass().add("vr-danger");
-        Text running = dim("游戏运行中，先退出游戏", 12);
+        Text running = dim("游戏仍在运行。请退出游戏后继续。", 12);
+        running.setWrappingWidth(420);
         Runnable busyCheck = () -> {
             boolean busy = s.state().get() == org.jackhuang.hmcl.sao.SaoPackState.RUNNING;
             go.setDisable(busy);
-            running.setText("游戏运行中，先退出游戏");
+            running.setText("游戏仍在运行。请退出游戏后继续。");
             running.setVisible(busy);
         };
         busyCheck.run();
@@ -564,7 +564,7 @@ final class SaoApps {
             go.setText("卸载");
             cancel.setDisable(false);
             busyCheck.run();
-            running.setText(err);
+            running.setText(SaoErrorPresentation.describe("卸载未完成", err).inline());
             running.setVisible(true);
             SaoMotion.shake(running);
         });
@@ -576,9 +576,10 @@ final class SaoApps {
     /// Worlds: the saves with backup and export, and the backups with restore.
     static SaoFloatWindow worlds(SaoLauncherService s, Runnable close) {
         Text status = dim("", 12);
+        status.setWrappingWidth(345);
         VBox saves = live(s.worlds(), w -> {
             Button backup = button("备份");
-            backup.setOnAction(e -> report(s.backupWorld(w), status, "备份完成", null));
+            backup.setOnAction(e -> report(s.backupWorld(w), status, "备份完成", "无法备份存档", null));
             Button export = button("导出");
             export.setOnAction(e -> {
                 FileChooser c = new FileChooser();
@@ -586,14 +587,14 @@ final class SaoApps {
                 c.setInitialFileName(w.name() + ".zip");
                 c.getExtensionFilters().add(new FileChooser.ExtensionFilter("zip", "*.zip"));
                 @Nullable File f = c.showSaveDialog(Controllers.getStage());
-                if (f != null) report(s.exportWorld(w, f.toPath()), status, "导出完成", null);
+                if (f != null) report(s.exportWorld(w, f.toPath()), status, "导出完成", "无法导出存档", null);
             });
             HBox t = tile(thumb(w.icon(), SVG.LANDSCAPE, 40), lines(w.name(), w.mode() + " · " + ago(w.lastPlayed()) + " · " + size(w.sizeBytes())), grow(), backup, export);
             return t;
         }, empty(SVG.LANDSCAPE, "还没有单人世界"));
         VBox backups = live(s.backups(), b -> {
             Button restore = button("恢复");
-            restore.setOnAction(e -> report(s.restoreBackup(b), status, "恢复完成", null));
+            restore.setOnAction(e -> report(s.restoreBackup(b), status, "恢复完成", "无法恢复存档", null));
             String world = b.world().getFileName() == null ? "" : b.world().getFileName().toString();
             for (SaoData.World w : s.worlds()) if (w.folder().equals(b.world())) world = w.name();
             return tile(lines(world, ago(b.time()) + " · " + size(b.sizeBytes())), grow(), restore);
@@ -684,6 +685,7 @@ final class SaoApps {
     /// Shaders and resource packs, as two tabs; zips dropped on the window are added.
     static SaoFloatWindow packs(SaoLauncherService s, Runnable close) {
         Text status = dim("", 12);
+        status.setWrappingWidth(345);
         ToggleGroup tabs = new ToggleGroup();
         ToggleButton shaders = chip("光影", tabs);
         ToggleButton resources = chip("资源包", tabs);
@@ -695,13 +697,13 @@ final class SaoApps {
         Runnable fillShaders = () -> {
             List<Node> rows = new ArrayList<>();
             ToggleButton none = chip("使用", pick);
-            none.setOnAction(e -> report(s.setShader(null), status, "", refill[0]));
+            none.setOnAction(e -> report(s.setShader(null), status, "", "无法关闭光影", refill[0]));
             boolean any = false;
             for (SaoData.Pack p : s.shaderPacks()) {
                 ToggleButton use = chip(p.enabled() ? "使用中" : "使用", pick);
                 use.setSelected(p.enabled());
                 any |= p.enabled();
-                use.setOnAction(e -> report(s.setShader(p), status, "", refill[0]));
+                use.setOnAction(e -> report(s.setShader(p), status, "", "无法切换光影", refill[0]));
                 rows.add(tile(thumb(p.icon(), SVG.WB_SUNNY, 36), lines(p.name(), p.description()), grow(), use));
             }
             none.setSelected(!any);
@@ -719,7 +721,7 @@ final class SaoApps {
             on.selectedProperty().addListener((o, a, b) -> {
                 if (reverting[0]) return;
                 // A refused change flips the switch back without asking the engine again.
-                report(s.setResourcePackEnabled(p, b), status, "", () -> { reverting[0] = true; on.setSelected(a); reverting[0] = false; });
+                report(s.setResourcePackEnabled(p, b), status, "", "无法更改资源包状态", () -> { reverting[0] = true; on.setSelected(a); reverting[0] = false; });
             });
             return tile(thumb(p.icon(), SVG.TEXTURE, 36), lines(p.name(), p.description()), grow(), on);
         }, empty(SVG.TEXTURE, "没有资源包"));
@@ -743,7 +745,7 @@ final class SaoApps {
         win.body.setOnDragDropped(e -> {
             List<Path> files = new ArrayList<>();
             for (File f : e.getDragboard().getFiles()) if (f.getName().toLowerCase(java.util.Locale.getDefault()).endsWith(".zip")) files.add(f.toPath());
-            if (!files.isEmpty()) report(s.addPacks(files, tabs.getSelectedToggle() != resources), status, "已添加", null);
+            if (!files.isEmpty()) report(s.addPacks(files, tabs.getSelectedToggle() != resources), status, "已添加", "无法添加所选文件", null);
             e.setDropCompleted(!files.isEmpty());
             e.consume();
         });
@@ -788,7 +790,7 @@ final class SaoApps {
         Button discrete = button("用独显");
         Button driver = button("下载显卡驱动");
         java.util.function.Consumer<String> ok = m -> { said.getStyleClass().setAll("vr-ink"); said.setText(m); };
-        java.util.function.Consumer<Throwable> bad = err -> { said.getStyleClass().setAll("vr-warn"); said.setText("! " + rootMessage(err)); };
+        java.util.function.Consumer<Throwable> bad = err -> { said.getStyleClass().setAll("vr-warn"); said.setText(SaoErrorPresentation.describe("无法应用图形设置", err).inline()); };
         noShaders.setOnAction(e -> {
             noShaders.setDisable(true);
             s.setShader(null).whenComplete((v, err) -> javafx.application.Platform.runLater(() -> {
@@ -827,13 +829,6 @@ final class SaoApps {
         return row;
     }
 
-    /// A failure's own message, without the completion wrappers.
-    private static String rootMessage(Throwable err) {
-        Throwable t = err;
-        while ((t instanceof java.util.concurrent.CompletionException || t instanceof java.util.concurrent.ExecutionException) && t.getCause() != null) t = t.getCause();
-        return t.getMessage() == null ? "没成功" : t.getMessage();
-    }
-
     /// Logs: HMCL's crash analysis on top when the last run crashed, then the game's log.
     static SaoFloatWindow logs(SaoLauncherService s, Runnable close) {
         VBox crashBox = new VBox(4);
@@ -855,7 +850,7 @@ final class SaoApps {
             detail.setPrefHeight(126);
             detail.setMaxWidth(Double.MAX_VALUE);
             detail.positionCaret(0);
-            Button copy = button("复制崩溃原因");
+            Button copy = button("复制技术详情");
             copy.setOnAction(e -> {
                 ClipboardContent content = new ClipboardContent();
                 content.putString(summary);
@@ -869,26 +864,25 @@ final class SaoApps {
             feedback.setOnAction(e -> {
                 feedback.setDisable(true);
                 packed.getStyleClass().setAll("vr-dim");
-                packed.setText("打包中");
+                packed.setText("正在导出日志…");
                 SaoDialogs.feedback(s, err -> {
                     feedback.setDisable(false);
-                    if (err == null) { packed.setText("日志已保存到桌面，直接发到群里就行"); SaoHelmetPage.exportToast(packed.getText()); }
+                    if (err == null) { packed.setText("日志已保存到桌面，可提交给维护团队。"); SaoHelmetPage.exportToast(packed.getText()); }
                     else {
                         packed.getStyleClass().setAll("vr-warn");
-                        packed.setText("! 打包失败 · " + err);
+                        packed.setText(err);
                     }
                 });
             });
-            VBox text = new VBox(3, detail);
-            if (c.graphics()) text.getChildren().add(graphicsFixes(s, packed));
-            text.getChildren().add(packed);
-            ScrollPane crashScroll = scroll(text);
-            crashScroll.setMinHeight(70);
-            crashScroll.setPrefHeight(142);
-            crashScroll.setMaxHeight(150);
-            VBox.setVgrow(crashScroll, Priority.NEVER);
-            HBox actions = new HBox(6, copy, report, feedback);
-            crashBox.getChildren().addAll(key("崩溃原因"), crashScroll, actions);
+            var details = new javafx.scene.control.TitledPane("技术详情", detail);
+            details.setExpanded(false);
+            String reason = c.graphics() ? "游戏无法使用当前的图形设置。可关闭光影，或检查显卡驱动后重试。"
+                    : SaoErrorPresentation.describe("游戏异常退出", c.reason()).inline();
+            Text headline = ink(reason, 12.5);
+            headline.setWrappingWidth(560);
+            crashBox.getChildren().addAll(headline, details);
+            if (c.graphics()) crashBox.getChildren().add(graphicsFixes(s, packed));
+            crashBox.getChildren().addAll(new HBox(6, copy, report, feedback), packed);
         });
         VBox lines = new VBox(1);
         Runnable fill = () -> {
@@ -920,6 +914,7 @@ final class SaoApps {
     /// Java and where downloads come from.
     static SaoFloatWindow java(SaoLauncherService s, Runnable close) {
         Text status = dim("", 12);
+        status.setWrappingWidth(345);
         ToggleGroup pick = new ToggleGroup();
         VBox list = new VBox(6);
         Runnable[] refill = new Runnable[1];
@@ -927,12 +922,12 @@ final class SaoApps {
             List<Node> rows = new ArrayList<>();
             ToggleButton auto = chip("自动", pick);
             auto.setSelected(s.java() == null);
-            auto.setOnAction(e -> report(s.setJava(null), status, "", refill[0]));
+            auto.setOnAction(e -> report(s.setJava(null), status, "", "无法更改 Java 设置", refill[0]));
             rows.add(tile(icon(SVG.LOCAL_CAFE, 24), lines("自动选择", "使用适合整合包的 Java 17"), grow(), auto));
             for (SaoData.JavaRuntime j : s.javas()) {
                 ToggleButton use = chip("使用", pick);
                 use.setSelected(j.executable().equals(s.java()));
-                use.setOnAction(e -> report(s.setJava(j.executable()), status, "", refill[0]));
+                use.setOnAction(e -> report(s.setJava(j.executable()), status, "", "无法选择此 Java", refill[0]));
                 rows.add(tile(icon(SVG.LOCAL_CAFE, 24), lines("Java " + j.version() + (j.managed() ? " · 启动器下载" : ""),
                         (j.vendor().isEmpty() ? "" : j.vendor() + " · ") + j.executable()), grow(), use));
             }
@@ -942,7 +937,7 @@ final class SaoApps {
         s.javas().addListener((ListChangeListener<SaoData.JavaRuntime>) c -> fill.run());
         fill.run();
         Button download = button("下载 Java 17");
-        download.setOnAction(e -> report(s.downloadJava(), status, "下载完成", null));
+        download.setOnAction(e -> report(s.downloadJava(), status, "下载完成", "无法下载 Java 17", null));
         VBox left = column(390, key("Java"), scroll(list), footer(download, status));
 
         ToggleGroup src = new ToggleGroup();
@@ -1012,8 +1007,8 @@ final class SaoApps {
             if (ip.totalBytes() > 0) facts.add(size(ip.bytesDone()) + " / " + size(ip.totalBytes()));
             else if (ip.bytesDone() > 0) facts.add(size(ip.bytesDone()));
             if (ip.bytesPerSecond() > 0) facts.add(size((long) ip.bytesPerSecond()) + "/s");
-            if (!ip.failures().isEmpty()) facts.add("失败 " + ip.failures().size());
-            Text label = ink(ip.label().isBlank() ? (failed ? "失败" : "进行中") : ip.label(), 14);
+            if (!ip.failures().isEmpty()) facts.add(ip.failures().size() + " 个文件未能下载");
+            Text label = ink(failed ? "下载未完成" : ip.label().isBlank() ? "进行中" : ip.label(), 14);
             if (failed) label.getStyleClass().setAll("vr-warn");
             VBox mid = new VBox(5, row(label, dim(String.join(" · ", facts), 11.5)), bar(560, amount));
             HBox.setHgrow(mid, Priority.ALWAYS);
@@ -1021,13 +1016,19 @@ final class SaoApps {
                     sao(amount >= 0 ? Math.round(amount * 100) + "%" : "...", 13, true));
             if (failed) top.getStyleClass().add("vr-tile-warn");
             summary.getChildren().add(top);
+            VBox failureDetails = new VBox(5);
             for (org.jackhuang.hmcl.sao.SaoInstallProgress.Failure f : ip.failures()) {
                 List<String> hosts = new ArrayList<>();
                 for (org.jackhuang.hmcl.sao.SaoInstallProgress.Attempt a : f.attempts())
                     hosts.add(a.host() + (a.status() > 0 ? " " + a.status() : " 无响应"));
-                Text why = dim(f.reason() + (hosts.isEmpty() ? "" : " · " + String.join(" · ", hosts)), 11.5);
+                Text why = dim(SaoLauncherService.sanitizeDiagnostic(f.reason() + (hosts.isEmpty() ? "" : " · " + String.join(" · ", hosts))), 11.5);
                 why.setWrappingWidth(560);
-                summary.getChildren().add(tile(icon(SVG.ERROR, 18), new VBox(3, ink(f.path(), 12.5), why)));
+                failureDetails.getChildren().add(tile(icon(SVG.ERROR, 18), new VBox(3, ink(f.path(), 12.5), why)));
+            }
+            if (!ip.failures().isEmpty()) {
+                var details = new javafx.scene.control.TitledPane("下载失败详情", failureDetails);
+                details.setExpanded(false);
+                summary.getChildren().add(details);
             }
         };
         s.installProgress().addListener((o, a, b) -> sum.run());
@@ -1035,7 +1036,7 @@ final class SaoApps {
         Text location = dim("安装位置：" + s.gameDataRoot(), 11.5);
         s.gameLocationInfo().thenAccept(info -> javafx.application.Platform.runLater(() ->
                 location.setText("安装位置：" + info.replaceFirst("（游戏数据 [^，]+，", "（"))));
-        Button change = button("换个盘");
+        Button change = button("更换安装位置");
         VBox picker = gameLocation(s);
         picker.setVisible(false); picker.setManaged(false);
         change.setOnAction(event -> { picker.setVisible(true); picker.setManaged(true); });

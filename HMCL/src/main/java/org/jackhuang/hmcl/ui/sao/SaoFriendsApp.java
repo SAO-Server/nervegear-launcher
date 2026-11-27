@@ -122,10 +122,11 @@ final class SaoFriendsApp {
         HBox.setHgrow(who, Priority.ALWAYS);
         Button ask = accent("申请");
         Text note = dim("", 11);
+        note.setWrappingWidth(LEFT - 12);
         Runnable send = () -> {
             String n = who.getText().strip();
             if (!SaoAccountApp.NAME.matcher(n).matches()) {
-                warnText(note, "昵称 3-16 位：字母、数字、下划线");
+                warnText(note, "请输入 3–16 位游戏昵称，可使用字母、数字和下划线。");
                 return;
             }
             ask.setDisable(true);
@@ -133,7 +134,7 @@ final class SaoFriendsApp {
                 if (disposed) return;
                 ask.setDisable(false);
                 if (err != null) {
-                    warnText(note, SaoSkinApp.message(err));
+                    warnText(note, SaoSkinApp.message(err, "好友申请未发送。请稍后重试。"));
                     return;
                 }
                 who.clear();
@@ -339,7 +340,7 @@ final class SaoFriendsApp {
             if (disposed || requested != pageEpoch) return;
             if (err != null) {
                 closeChat();
-                SaoMotion.swap(right, empty(SVG.CHAT, SaoSkinApp.message(err)));
+                SaoMotion.swap(right, empty(SVG.CHAT, SaoSkinApp.message(err, "无法打开会话。请稍后重试。")));
             } else if (id != null) openChat(id);
         }));
     }
@@ -356,7 +357,7 @@ final class SaoFriendsApp {
             if (disposed || pageEpoch != epoch || !id.equals(open)) return;
             button.setDisable(false);
             if (error == null) showNothing();
-            else warnText(failed, SaoSkinApp.message(error));
+            else warnText(failed, SaoSkinApp.message(error, "会话操作未完成。请稍后重试。"));
         }));
     }
 
@@ -377,6 +378,8 @@ final class SaoFriendsApp {
         SaoData.Chat chat = c;
         long epoch = pageEpoch;
         Text failed = dim("", 12);
+        failed.setWrappingWidth(340);
+        failed.managedProperty().bind(failed.textProperty().isNotEmpty());
 
         // The head: who, where they are (or the members), and what can be done.
         Text title = sao(chat.title(), 18, true);
@@ -474,15 +477,15 @@ final class SaoFriendsApp {
             s.sendMessage(chat.id(), t).whenComplete((ok, failure) -> Platform.runLater(() -> {
                 if (disposed || pageEpoch != epoch || failure == null) return;
                 if (say.getText().isEmpty()) say.setText(t);
-                failed.setText("! 发送失败");
+                warnText(failed, SaoSkinApp.message(failure, "消息未发送。请重试。"));
             }));
         };
         go.setOnAction(e -> send.run());
         say.setOnAction(e -> send.run());
-        HBox write = new HBox(8, say, failed, go);
+        HBox write = new HBox(8, say, go);
         write.setAlignment(Pos.CENTER_LEFT);
 
-        VBox pane = new VBox(8, head, rule(), sp, write);
+        VBox pane = new VBox(8, head, rule(), sp, failed, write);
         SaoMotion.swap(right, pane);
     }
 
@@ -550,6 +553,8 @@ final class SaoFriendsApp {
         Text title = sao("新建群聊", 18, true);
         TextField name = field("群名");
         Text problem = dim("", 11);
+        problem.setWrappingWidth(340);
+        problem.managedProperty().bind(problem.textProperty().isNotEmpty());
         javafx.scene.layout.FlowPane pick = new javafx.scene.layout.FlowPane(6, 6);
         List<ToggleButton> picks = new ArrayList<>();
         for (SaoData.Friend f : s.friends()) {
@@ -565,27 +570,27 @@ final class SaoFriendsApp {
             List<String> who = new ArrayList<>();
             for (ToggleButton c : picks) if (c.isSelected()) who.add(c.getText());
             if (n.isEmpty()) {
-                warnText(problem, "给群起个名字");
+                warnText(problem, "请输入群名。");
                 return;
             }
             if (who.isEmpty()) {
-                warnText(problem, "至少选一个好友");
+                warnText(problem, "请至少选择一位好友。");
                 return;
             }
             make.setDisable(true);
             s.createGroup(n, who).whenComplete((id, err) -> Platform.runLater(() -> {
                 if (disposed || pageEpoch != epoch) return;
                 make.setDisable(false);
-                if (err != null) warnText(problem, SaoSkinApp.message(err));
+                if (err != null) warnText(problem, SaoSkinApp.message(err, "未能创建群聊。请稍后重试。"));
                 else openChat(id);
             }));
         });
         Button cancel = button("取消");
         cancel.setOnAction(e -> showNothing());
-        HBox buttons = new HBox(8, problem, grow(), cancel, make);
+        HBox buttons = new HBox(8, grow(), cancel, make);
         buttons.setAlignment(Pos.CENTER_LEFT);
         name.setPromptText("给群起个名字");
-        VBox form = new VBox(10, title, key("群名"), name, key("成员"), pick, grow(), buttons);
+        VBox form = new VBox(10, title, key("群名"), name, key("成员"), pick, grow(), problem, buttons);
         VBox.setVgrow(form.getChildren().get(5), Priority.ALWAYS);
         SaoMotion.swap(right, form);
         fillList();

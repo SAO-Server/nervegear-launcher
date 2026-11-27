@@ -86,7 +86,7 @@ class SaoProofOfWorkTest {
                 fixture.operationCode = "powRequired";
                 SaoAccountException error = failure(accounts.forgot("OldService"));
                 assertEquals("powRequired", error.code());
-                assertEquals("请更新启动器后重试", error.getMessage());
+                assertEquals("当前启动器无法完成账号验证。请更新启动器后重试。", error.getMessage());
                 assertEquals(2, fixture.submissions.size());
             }
         }

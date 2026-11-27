@@ -28,6 +28,7 @@ import org.jackhuang.hmcl.ui.Controllers;
 import org.jackhuang.hmcl.ui.FXUtils;
 import org.jackhuang.hmcl.ui.account.CreateAccountPane;
 import org.jackhuang.hmcl.ui.construct.DialogCloseEvent;
+import org.jackhuang.hmcl.util.io.ResponseCodeException;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
@@ -38,6 +39,8 @@ import java.util.function.Consumer;
 /// Production adapters and presentation routing; no new UI is constructed here.
 @NotNullByDefault
 final class SaoMicrosoftFlows {
+    /// Shown when the launcher deadline or provider wait expires.
+    static final String TIMEOUT = "Microsoft 登录超时。请重试并在浏览器中完成授权。";
     /// Page-installed presenter; null preserves upstream UI until the new page is ready.
     static volatile SaoMicrosoftFlow.@Nullable Presenter presenter;
     /// Latest presented flow; superseded continuations must never fire later.
@@ -106,31 +109,56 @@ final class SaoMicrosoftFlows {
 
     /// Converts known failures without returning arbitrary provider text, credentials or stack traces.
     static String error(Throwable failure) {
-        for (@Nullable Throwable cause = failure; cause != null; cause = cause.getCause()) {
+        @Nullable Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 12; depth++, cause = cause.getCause()) {
             String text = String.valueOf(cause.getMessage()).toLowerCase(Locale.ROOT);
-            if (text.contains("invalid_request") && text.contains("redirect_uri")) return "登录配置有误，请联系管理员";
-            if (cause instanceof OAuthServer.MicrosoftAuthenticationNotSupportedException) return "登录配置有误，请联系管理员";
-            if (cause instanceof MicrosoftService.MinecraftJavaEditionProfileNotFoundException
-                    || cause instanceof MicrosoftService.MinecraftJavaEditionLicenseNotFoundException
-                    || cause instanceof NoCharacterException) return "这个微软账号还没有购买 Minecraft";
+            if (text.contains("invalid_request") && text.contains("redirect_uri")) return "Microsoft 登录配置有误。请联系管理员。";
+            if (cause instanceof OAuthServer.MicrosoftAuthenticationNotSupportedException) return "此版本的启动器未配置 Microsoft 登录。请联系管理员。";
+            if (cause instanceof MicrosoftService.MinecraftJavaEditionLicenseNotFoundException)
+                return "此 Microsoft 账号没有 Minecraft Java 版使用资格。请换用拥有 Java 版的账号。";
+            if (cause instanceof MicrosoftService.MinecraftJavaEditionProfileNotFoundException || cause instanceof NoCharacterException)
+                return "此账号还没有 Minecraft Java 版游戏档案。请在 Minecraft 官网创建后重试。";
+            if (cause instanceof ServerResponseMalformedException) return "无法读取 Microsoft 或 Minecraft 的登录响应。请稍后重试。";
+            if (cause instanceof ResponseCodeException response && response.getResponseCode() >= 500)
+                return "Microsoft 或 Minecraft 登录服务暂不可用。请稍后重试。";
+            if (cause instanceof ResponseCodeException response && response.getResponseCode() == 429)
+                return "Microsoft 或 Minecraft 登录请求过于频繁。请稍后重试。";
+            if (cause instanceof ResponseCodeException) return "Microsoft 或 Minecraft 登录服务拒绝了请求。请重试，如果仍失败请导出日志。";
             if (cause instanceof MicrosoftService.XboxAuthorizationException xbox) {
                 long code = xbox.getErrorCode();
                 // Chinese plain-text equivalents of HMCL's linked help messages, without HTML in State.
                 if (code == MicrosoftService.XboxAuthorizationException.ADD_FAMILY)
-                    return "请更改你的账户出生日期，使年龄满 18 岁以上，或将账户加入到家庭中。";
+                    return "此 Xbox 账号受家庭设置限制。请让家庭组织者检查账号权限。";
                 if (code == MicrosoftService.XboxAuthorizationException.COUNTRY_UNAVAILABLE)
-                    return "你所在的国家或地区不受 XBOX Live 的支持。";
+                    return "Xbox Live 在此账号所在地区不可用。请检查 Microsoft 账号的地区设置。";
                 if (code == MicrosoftService.XboxAuthorizationException.MISSING_XBOX_ACCOUNT)
-                    return "请确认你已经购买了 Minecraft。若已购买，请创建游戏档案。";
-                if (code == MicrosoftService.XboxAuthorizationException.BANNED) return "你的账户可能被 XBOX Live 封禁。";
-                return "Xbox 账号验证失败，请重试";
+                    return "找不到此 Microsoft 账号的 Xbox 游戏档案。请创建游戏档案后重试。";
+                if (code == MicrosoftService.XboxAuthorizationException.BANNED) return "此账号受到 Xbox Live 限制。请在 Xbox 账号页面查看详情。";
+                return "Xbox 账号验证未通过。请检查 Xbox 账号状态后重试。";
             }
-            if (cause instanceof TimeoutException || cause instanceof NoSelectedCharacterException) return "登录超时";
+            if (cause instanceof TimeoutException) return TIMEOUT;
+            if (cause instanceof NoSelectedCharacterException) return "Microsoft 授权已结束。请重试并完成授权。";
+            if (cause instanceof AccountStorageException) return "无法保存 Microsoft 账号。请确认启动器数据文件夹可写后重试。";
         }
-        for (@Nullable Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof IOException || cause instanceof ServerDisconnectException) return "网络连接失败，请重试";
+        switch (SaoAccountClient.networkFailureKind(failure)) {
+            case "dns": return "无法解析 Microsoft 登录服务的地址。请确认网络可用后重试。";
+            case "tls": return "无法与 Microsoft 登录服务建立安全连接。请检查系统时间后重试。";
+            case "connect-timeout", "request-timeout": return "Microsoft 登录服务响应超时。请稍后重试。";
+            default: break;
         }
-        return "Microsoft 登录失败，请重试";
+        cause = failure;
+        for (int depth = 0; cause != null && depth < 12; depth++, cause = cause.getCause()) {
+            if (cause instanceof IOException || cause instanceof ServerDisconnectException)
+                return "暂时无法连接 Microsoft 登录服务。请确认网络可用后重试。";
+        }
+        return "Microsoft 登录未完成。请重试，如果仍失败请导出日志。";
+    }
+
+    /// Marks a local failure while saving an already authenticated Microsoft account.
+    @NotNullByDefault
+    private static final class AccountStorageException extends IllegalStateException {
+        /// Records the writable-storage failure without carrying paths or account information.
+        private AccountStorageException() { super("Account storage failed"); }
     }
 
     /// Per-attempt OAuth callback, independent of the global callbacks used by stock dialogs.
@@ -153,7 +181,7 @@ final class SaoMicrosoftFlows {
             return new SaoMicrosoftFlowEngine.Result(account.getProfileName(), () -> {
                 if (Accounts.isAccountFilesReadOnly(account)) {
                     try { Accounts.forceOverwriteAccountFiles(account); }
-                    catch (IOException failure) { throw new IllegalStateException("Account storage failed"); }
+                    catch (IOException failure) { throw new AccountStorageException(); }
                 }
                 int index = Accounts.getAccounts().indexOf(account);
                 if (index == -1) Accounts.getAccounts().add(account);

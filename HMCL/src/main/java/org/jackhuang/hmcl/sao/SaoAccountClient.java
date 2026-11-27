@@ -20,6 +20,7 @@ package org.jackhuang.hmcl.sao;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.jackhuang.hmcl.sao.SaoAccountException.TransportReason;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -64,7 +65,7 @@ final class SaoAccountClient {
         @Nullable String host = uri.getHost();
         if (host == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
                 || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()) && literalLoopback(host)))
-            throw new IllegalArgumentException("账号地址必须使用 HTTPS");
+            throw new IllegalArgumentException("ARGUS 账号服务地址无效。请使用完整的 HTTPS 地址。");
         return URI.create(uri.toASCIIString().endsWith("/") ? uri.toASCIIString() : uri.toASCIIString() + "/");
     }
 
@@ -86,7 +87,7 @@ final class SaoAccountClient {
     JsonObject json(String method, String route, @Nullable JsonObject body, @Nullable String bearer) throws SaoAccountException {
         try { return jsonAt(root(), method, route, body, bearer); }
         catch (SaoAccountException failure) { throw failure; }
-        catch (RuntimeException invalid) { throw new SaoAccountException("账号服务响应无效", "invalidResponse"); }
+        catch (RuntimeException invalid) { throw invalidResponse(); }
     }
 
     /// Obtains and solves one mail proof on the serialized account worker, then submits once to the captured origin.
@@ -120,7 +121,7 @@ final class SaoAccountClient {
             if (body != null) {
                 body.addProperty("language", language());
                 bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-                if (bytes.length > 16384) throw new SaoAccountException("输入内容过长", "invalidInput");
+                if (bytes.length > 16384) throw new SaoAccountException("提交内容过长。请缩短后再试。", "invalidInput");
             }
             byte[] response = request(checkedRoot(origin.toString()).resolve(route), method, bytes, "application/json; charset=utf-8", bearer);
             try {
@@ -128,7 +129,7 @@ final class SaoAccountClient {
                 return JsonParser.parseString(new String(response, StandardCharsets.UTF_8)).getAsJsonObject();
             } finally { Arrays.fill(response, (byte) 0); }
         } catch (SaoAccountException failure) { throw failure; }
-        catch (RuntimeException failure) { throw new SaoAccountException("账号服务响应无效", "invalidResponse"); }
+        catch (RuntimeException failure) { throw invalidResponse(); }
         finally { if (bytes != null) Arrays.fill(bytes, (byte) 0); }
     }
 
@@ -167,12 +168,12 @@ final class SaoAccountClient {
                     value.get("capeSource").getAsString(), value.get("effectiveSkinSource").getAsString(),
                     value.get("effectiveCapeSource").getAsString(), images, value.get("lastRefresh").getAsLong(),
                     value.get("refreshAfter").getAsLong(), value.get("status").getAsString());
-        } catch (RuntimeException invalid) { throw new SaoAccountException("同步失败", "invalidTextureState"); }
+        } catch (RuntimeException invalid) { throw new SaoAccountException("无法读取皮肤和披风的同步状态。请稍后重试。", "invalidTextureState"); }
     }
 
     /// Sends bounded PNG multipart data, or deletes the association when no PNG is supplied.
     void skin(String profile, @Nullable byte[] png, boolean slim, String bearer) throws SaoAccountException {
-        if (!profile.matches("[a-fA-F0-9]{32}")) throw new SaoAccountException("角色信息无效", "invalidProfile");
+        if (!profile.matches("[a-fA-F0-9]{32}")) throw new SaoAccountException("无法识别当前角色。请重新登录后再上传皮肤。", "invalidProfile");
         if (png == null) { request(root().resolve("api/user/profile/" + profile + "/skin"), "DELETE", null, "", bearer); return; }
         String boundary = "SaoSkin" + java.util.UUID.randomUUID().toString().replace("-", "");
         byte[] prefix = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + (slim ? "slim" : "")
@@ -199,12 +200,12 @@ final class SaoAccountClient {
         URI root = checkedRoot(origin.toString());
         URI target;
         try { target = URI.create(url); }
-        catch (RuntimeException failure) { throw new SaoAccountException("皮肤地址无效", "invalidTexture"); }
+        catch (RuntimeException failure) { throw new SaoAccountException("皮肤预览地址无效。请刷新皮肤库。", "invalidTexture"); }
         String prefix = root.getPath() + "textures/";
         if (!root.getScheme().equalsIgnoreCase(target.getScheme()) || !root.getAuthority().equalsIgnoreCase(target.getAuthority())
                 || target.getRawQuery() != null || target.getRawFragment() != null || !target.getPath().startsWith(prefix)
                 || !target.getPath().substring(prefix.length()).matches("[a-fA-F0-9]{64}"))
-            throw new SaoAccountException("皮肤地址无效", "invalidTexture");
+            throw new SaoAccountException("皮肤预览地址无效。请刷新皮肤库。", "invalidTexture");
         return target;
     }
 
@@ -220,7 +221,7 @@ final class SaoAccountClient {
     void mojangJoin(URI target, JsonObject proof) throws SaoAccountException {
         URI checked = checkedRoot(target.toString());
         if (!literalLoopback(checked.getHost()) && !target.equals(originalMojangJoin()))
-            throw new SaoAccountException("正版验证地址无效", "invalidProofEndpoint");
+            throw new SaoAccountException("Minecraft 正版验证地址无效。请联系管理员。", "invalidProofEndpoint");
         byte[] bytes = proof.toString().getBytes(StandardCharsets.UTF_8);
         try { request(target, "POST", bytes, "application/json; charset=utf-8", null); }
         finally { Arrays.fill(bytes, (byte) 0); }
@@ -245,7 +246,7 @@ final class SaoAccountClient {
                 SaoClockCheck.SYSTEM.observe(response.date());
                 SaoClockCheck.SYSTEM.requireCorrect();
                 bytes = SaoHttpDeadline.readBounded(input, started, REQUEST_TIMEOUT, MAX_RESPONSE);
-                if (bytes.length > MAX_RESPONSE) throw new SaoAccountException("账号服务响应过大", "invalidResponse");
+                if (bytes.length > MAX_RESPONSE) throw invalidResponse();
             }
             if (status < 200 || status >= 300) {
                 try { throw mapped(status, bytes, target.getPath()); }
@@ -253,13 +254,30 @@ final class SaoAccountClient {
             }
             return bytes;
         } catch (SaoAccountException failure) { throw failure; }
-        catch (InterruptedException failure) { Thread.currentThread().interrupt(); throw new SaoAccountException("账号操作已取消", "cancelled"); }
+        catch (InterruptedException failure) { Thread.currentThread().interrupt(); throw new SaoAccountException("账号操作已取消。", "cancelled"); }
         catch (IOException | RuntimeException failure) {
+            String kind = networkFailureKind(failure);
             org.jackhuang.hmcl.util.logging.Logger.LOG.warning("ARGUS transport failure: step=" + step
-                    + " kind=" + networkFailureKind(failure));
-            SaoClockCheck.SYSTEM.requireCorrect(); throw new SaoAccountException("连接账号服务器失败", "network");
+                    + " kind=" + kind);
+            SaoClockCheck.SYSTEM.requireCorrect();
+            throw networkFailure(kind, step.equals("mojang-join") ? "Minecraft 账号服务" : "ARGUS 账号服务");
         }
         finally { SaoLoginSteps.elapsed(step, started); }
+    }
+
+    /// Provides a safe explanation for a response that failed size or format validation.
+    private static SaoAccountException invalidResponse() {
+        return new SaoAccountException("无法读取 ARGUS 账号服务的响应。请稍后重试。", "invalidResponse", TransportReason.INVALID_RESPONSE);
+    }
+
+    /// Converts the fixed diagnostic category into a concise explanation and next step.
+    private static SaoAccountException networkFailure(String kind, String service) {
+        return switch (kind) {
+            case "dns" -> new SaoAccountException("无法解析" + service + "的地址。请确认网络可用后重试。", "network", TransportReason.DNS);
+            case "connect-timeout", "request-timeout" -> new SaoAccountException(service + "响应超时。请稍后重试。", "network", TransportReason.TIMEOUT);
+            case "tls" -> new SaoAccountException("无法与" + service + "建立安全连接。请检查系统时间后重试。", "network", TransportReason.TLS);
+            default -> new SaoAccountException("暂时无法连接" + service + "。请确认网络可用后重试。", "network", TransportReason.CONNECTION);
+        };
     }
 
     /// Fixed diagnostic categories only: never logs exception messages, URLs, identities or credentials.
@@ -315,13 +333,14 @@ final class SaoAccountClient {
         catch (RuntimeException ignored) { }
         if (code.equals("textureRefreshLimited")) return new SaoAccountException("操作太频繁，请 " + Math.max(1, (waitSeconds + 59) / 60) + " 分钟后再试", code);
         @Nullable SaoAccountException known = switch (code) {
-            case "powRequired" -> new SaoAccountException("请更新启动器后重试", code);
-            case "powInvalid" -> new SaoAccountException("操作验证无效，请重试", code);
-            case "powExpired" -> new SaoAccountException("操作验证已过期，请重试", code);
-            case "powReplayed" -> new SaoAccountException("操作验证已使用，请重试", code);
-            case "wrongPassword" -> new SaoAccountException("密码错误", code);
+            case "powRequired" -> new SaoAccountException("当前启动器无法完成账号验证。请更新启动器后重试。", code);
+            case "powInvalid" -> new SaoAccountException("账号操作未通过安全验证。请重新提交。", code);
+            case "powExpired" -> new SaoAccountException("账号操作的安全验证已过期。请重新提交。", code);
+            case "powReplayed" -> new SaoAccountException("账号操作的安全验证已被使用。请重新提交。", code);
+            case "wrongPassword" -> new SaoAccountException("密码不正确。请检查后重新输入。", code);
             case "premiumUnlinked" -> new SaoAccountException("未绑定微软账号", code);
-            case "textureChoice", "textureSyncBusy" -> new SaoAccountException("同步失败", code);
+            case "textureChoice" -> new SaoAccountException("选中的皮肤或披风来源不可用。请重新选择。", code);
+            case "textureSyncBusy" -> new SaoAccountException("皮肤正在同步。请稍等片刻再试。", code);
             case "playerMissing" -> new SaoAccountException("没有找到这位玩家", "playerMissing");
             case "selfFriend" -> new SaoAccountException("不能添加自己", "selfFriend");
             case "playerBlocked" -> new SaoAccountException("无法向对方发送消息", "playerBlocked");
@@ -336,8 +355,8 @@ final class SaoAccountClient {
             case "groupNeedsFriends" -> new SaoAccountException("请至少选择一位好友", "groupNeedsFriends");
             case "groupFull" -> new SaoAccountException("群已满", "groupFull");
             case "notGroup" -> new SaoAccountException("这不是群聊", "notGroup");
-            case "chatMissing" -> new SaoAccountException("会话已结束", "chatMissing");
-            case "inviteTarget" -> new SaoAccountException("邀请的服务器不可用", "inviteTarget");
+            case "chatMissing" -> new SaoAccountException("这个会话已结束。请从好友列表重新打开对话。", "chatMissing");
+            case "inviteTarget" -> new SaoAccountException("这份邀请指向不可用的服务器。请重新选择联机入口。", "inviteTarget");
             case "inviteExpired" -> new SaoAccountException("邀请已过期，请重新邀请", "inviteExpired");
             case "notSender" -> new SaoAccountException("只能撤回自己的消息", "notSender");
             case "recallExpired" -> new SaoAccountException("只能撤回两分钟内的消息", "recallExpired");
@@ -352,11 +371,11 @@ final class SaoAccountClient {
             case "invalidNonce" -> new SaoAccountException("消息凭证无效，请重试", "invalidNonce");
             case "invalidCursor" -> new SaoAccountException("消息同步位置无效，请重新登录", "invalidCursor");
             case "invalidDevice" -> new SaoAccountException("设备信息无效，请重新登录", "invalidDevice");
-            case "devicesFull" -> new SaoAccountException("聊天设备已满", "devicesFull");
+            case "devicesFull" -> new SaoAccountException("此账号的聊天设备已达上限。请联系管理员。", "devicesFull");
             case "socialCapacity" -> new SaoAccountException("聊天空间已满，请联系管理员", "socialCapacity");
-            case "socialInput" -> new SaoAccountException("请检查聊天内容", "socialInput");
+            case "socialInput" -> new SaoAccountException("聊天请求格式不正确。请检查填写的内容后重试。", "socialInput");
             case "socialEndpoint" -> new SaoAccountException("请更新启动器后使用聊天", "socialEndpoint");
-            case "socialMethod" -> new SaoAccountException("聊天操作无效", "socialMethod");
+            case "socialMethod" -> new SaoAccountException("聊天服务无法执行这个操作。请重新打开会话再试。", "socialMethod");
             case "socialSession" -> new SaoAccountException("登录已失效，请重新登录", "socialSession");
             case "mustRename" -> new SaoAccountException("昵称已被正版玩家使用，请在启动器里更换昵称", "mustRename");
             case "nameTaken" -> new SaoAccountException("这个昵称已被占用", "nameTaken");
@@ -365,29 +384,35 @@ final class SaoAccountClient {
             case "invalidName" -> new SaoAccountException("昵称限 3—16 位字母、数字或下划线", "invalidName");
             case "accountOnline" -> new SaoAccountException("请先退出游戏再改昵称", "accountOnline");
             case "useRename" -> new SaoAccountException("请更新启动器后修改昵称", "useRename");
-            case "invalidPremiumProof" -> new SaoAccountException("Microsoft 验证已过期，请重试", "invalidPremiumProof");
-            case "premiumLinked" -> new SaoAccountException("这个 Microsoft 已绑定其他 ARGUS ID", "premiumLinked");
+            case "invalidPremiumProof" -> new SaoAccountException("Microsoft 登录验证未通过。请重新登录 Microsoft 后再试。", "invalidPremiumProof");
+            case "premiumLinked" -> new SaoAccountException("此 Microsoft 账号已绑定其他 ARGUS ID。请用该 ID 登录。", "premiumLinked");
             case "launchRequired" -> new SaoAccountException("请从启动器 Link Start 进入", "launchRequired");
-            case "invalidTicket" -> new SaoAccountException("启动凭证已过期，请重新 Link Start", "invalidTicket");
+            case "invalidTicket" -> new SaoAccountException("当前进服凭证无效。请从启动器重新点击 Link Start。", "invalidTicket");
             default -> null;
         };
         if (known != null) return known;
         if (status == 429) return new SaoAccountException("请求太频繁，稍后再试", "rateLimited");
-        if (status >= 500) return new SaoAccountException("账号服务暂不可用，请稍后重试", "unavailable");
+        if (status >= 500) return new SaoAccountException("账号服务暂时无法处理请求。请稍后重试。", "unavailable", TransportReason.HTTP);
         return switch (message) {
-            case "Email verification required." -> new SaoAccountException("请先验证邮箱", "needVerify");
-            case "Confirmation expired." -> new SaoAccountException("验证码不对或已过期", "invalidCode");
+            case "Email verification required." -> new SaoAccountException("此操作需要已验证的邮箱。请先完成邮箱验证。", "needVerify");
+            case "Confirmation expired." -> new SaoAccountException("验证码错误或已过期。请检查邮件中的最新验证码。", "invalidCode");
             case "Name reserved." -> new SaoAccountException("这个名字暂不可用", "reservedName");
             case "Destination already registered." -> new SaoAccountException("这个名字已被注册", "nameTaken");
             case "Console approval required for account move." -> new SaoAccountException("账号迁移需要管理员处理", "approvalRequired");
-            // sao_auth answers every malformed register with this; on the live server it is almost always the password
-            // rule (姜尚真, 15 Nov: "账号操作失败" with no reason).
-            case "Invalid request." -> route.endsWith("/sao/register") || route.endsWith("/sao/password") || route.endsWith("/sao/reset")
-                    ? new SaoAccountException("密码至少 8 位、不能有空格，两次要一样", "badRequest")
-                    : new SaoAccountException("账号操作失败，请检查输入后重试", "badRequest");
-            default -> status == 401 || status == 403 ? new SaoAccountException(
-                    route.endsWith("/sao/register") ? "这个名字已被注册" : route.endsWith("/sao/login") || route.endsWith("/sao/password") ? "密码错误" : "登录已失效，请重新登录", "invalidCredentials")
-                    : new SaoAccountException("账号操作失败，请检查输入后重试", "badRequest");
+            // This response can mean any of the submitted fields were rejected.
+            case "Invalid request." -> new SaoAccountException("账号服务未接受填写的内容。请检查表单后重新提交。", "badRequest");
+            default -> status == 401 || status == 403 ? rejectedCredentials(route)
+                    : new SaoAccountException("账号服务未能完成本次请求。请重试，如果仍失败请导出日志。", "badRequest");
         };
+    }
+
+    /// Explains an unrecognized authentication rejection using only the known operation.
+    private static SaoAccountException rejectedCredentials(String route) {
+        String message;
+        if (route.endsWith("/sao/register")) message = "注册请求被拒绝。请确认此昵称可用，或联系管理员。";
+        else if (route.endsWith("/sao/login")) message = "账号或密码未通过验证。请检查登录信息后重试。";
+        else if (route.endsWith("/sao/password")) message = "密码修改未通过验证。请检查当前密码后重试。";
+        else message = "账号授权未通过验证。请重新登录后重试。";
+        return new SaoAccountException(message, "invalidCredentials");
     }
 }

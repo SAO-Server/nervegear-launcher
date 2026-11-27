@@ -71,7 +71,7 @@ public final class SaoDialogs {
         javafx.application.Platform.runLater(() -> {
             var copy = new javafx.scene.control.ButtonType("复制路径", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
             Alert alert = style(new Alert(Alert.AlertType.INFORMATION,
-                    "无法打开文件夹，请将路径粘贴到文件管理器：\n" + path, copy, javafx.scene.control.ButtonType.CLOSE));
+                    "无法打开文件夹。请复制路径，在文件管理器中打开。\n" + path, copy, javafx.scene.control.ButtonType.CLOSE));
             alert.setOnHidden(e -> {
                 if (alert.getResult() == copy) {
                     var content = new javafx.scene.input.ClipboardContent(); content.putString(path.toString());
@@ -185,7 +185,7 @@ public final class SaoDialogs {
             }
             Throwable t = err instanceof java.util.concurrent.CompletionException && err.getCause() != null ? err.getCause() : err;
             LOG.warning("SAO: feedback zip failed", t);
-            done.accept(t.getMessage() != null && !t.getMessage().isBlank() ? t.getMessage() : t.getClass().getSimpleName());
+            done.accept(SaoErrorPresentation.describe("无法导出日志", t).inline());
         }));
     }
 
@@ -204,31 +204,53 @@ public final class SaoDialogs {
             feedback(service, (@Nullable String error) -> {
                 button.setDisable(false);
                 button.setText("一键导出日志");
-                SaoHelmetPage.exportToast(error == null ? "日志已保存到桌面，直接发到群里就行" : "导出失败：" + error);
+                SaoHelmetPage.exportToast(error == null ? "日志已保存到桌面，可提交给维护团队。" : error);
             });
         });
         return button;
     }
 
-    /// Failure details always expose the same no-dialog export action.
+    /// Shows player guidance first and keeps support data available behind an expandable panel.
     static void failure(SaoLauncherService service, String message) {
+        var failure = SaoErrorPresentation.describe(message);
         Alert alert = style(new Alert(Alert.AlertType.ERROR));
-        alert.setContentText(message);
-        alert.getDialogPane().setExpandableContent(exportButton(service));
-        alert.getDialogPane().setExpanded(true);
+        DialogPane pane = alert.getDialogPane();
+        pane.setPrefWidth(520);
+        var heading = new javafx.scene.control.Label(failure.summary());
+        heading.setWrapText(true);
+        heading.setStyle("-fx-font-size: 17px; -fx-font-weight: bold;");
+        var action = new javafx.scene.control.Label(failure.action());
+        action.setWrapText(true);
+        var body = new javafx.scene.layout.VBox(10, heading);
+        if (!failure.action().isBlank()) body.getChildren().add(action);
+        body.getChildren().add(exportButton(service));
+        pane.setContent(body);
+        pane.setExpandableContent(failure.details().isBlank() ? null : diagnosticPreview(failure.details()));
+        pane.setExpanded(false);
         alert.show();
+    }
+
+    /// Keeps exception text selectable and scrollable at a fixed height.
+    private static javafx.scene.control.TextArea diagnosticPreview(String details) {
+        var field = new javafx.scene.control.TextArea(details);
+        field.setEditable(false);
+        field.setWrapText(true);
+        field.setPrefRowCount(7);
+        field.setMaxHeight(170);
+        field.setAccessibleText("技术详情");
+        return field;
     }
 
     /// Consumes the previous abnormal-run notice once, without entering any account flow.
     static void previousCrash(SaoLauncherService service) {
         if (!service.consumePreviousCrash()) return;
         Alert alert = style(new Alert(Alert.AlertType.CONFIRMATION));
-        alert.setContentText("上次启动器意外关闭了，要导出日志吗？");
+        alert.setContentText("启动器上次异常退出。可导出日志，提交给维护团队。");
         javafx.scene.control.ButtonType export = new javafx.scene.control.ButtonType("一键导出日志");
-        alert.getButtonTypes().setAll(export, new javafx.scene.control.ButtonType("不用"));
+        alert.getButtonTypes().setAll(export, new javafx.scene.control.ButtonType("关闭"));
         alert.setOnHidden(e -> {
             if (alert.getResult() == export) feedback(service, (@Nullable String error) ->
-                    SaoHelmetPage.exportToast(error == null ? "日志已保存到桌面，直接发到群里就行" : "导出失败：" + error));
+                    SaoHelmetPage.exportToast(error == null ? "日志已保存到桌面，可提交给维护团队。" : error));
         });
         alert.show();
     }

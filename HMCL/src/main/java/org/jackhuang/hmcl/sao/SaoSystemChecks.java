@@ -109,7 +109,7 @@ final class SaoSystemChecks {
                 : row(SaoData.CheckLevel.OK, "磁盘空间充足"));
         rows.add(facts.invalidSelectedJava() ? row(SaoData.CheckLevel.BLOCK, "所选 Java 版本或架构不兼容，请改为自动")
                 : facts.compatibleJava() ? row(SaoData.CheckLevel.OK, "Java 17 与系统架构兼容")
-                : row(SaoData.CheckLevel.WARN, "未找到兼容的 Java 17，启动时自动安装"));
+                : row(SaoData.CheckLevel.WARN, "未找到兼容的 Java 17。启动游戏时将自动安装。"));
         rows.add(facts.writable() ? row(SaoData.CheckLevel.OK, "实例位置可写")
                 : row(SaoData.CheckLevel.BLOCK, "实例位置不可写，请检查权限"));
         return List.copyOf(rows);
