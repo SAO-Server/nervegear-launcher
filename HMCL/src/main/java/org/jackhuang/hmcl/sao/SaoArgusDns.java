@@ -122,18 +122,8 @@ final class SaoArgusDns {
         return addresses.length == 0 ? encryptedAddresses() : addresses;
     }
 
-    /// Lets Java use its ordinary connection when the system has a usable answer.
-    boolean needsRecovery() {
-        try {
-            InetAddress @Unmodifiable [] addresses = system.resolve(HOST);
-            return addresses.length == 0 || Arrays.stream(addresses).anyMatch(address -> !publicAddress(address));
-        } catch (UnknownHostException unavailable) {
-            return true;
-        }
-    }
-
     /// Filters system DNS without triggering a public query.
-    private InetAddress @Unmodifiable [] systemAddresses() {
+    InetAddress @Unmodifiable [] systemAddresses() {
         try {
             return Arrays.stream(system.resolve(HOST)).filter(SaoArgusDns::publicAddress).toArray(InetAddress[]::new);
         } catch (UnknownHostException unavailable) {
@@ -141,8 +131,8 @@ final class SaoArgusDns {
         }
     }
 
-    /// Serializes the rarely used fallback and refreshes it after its advertised lifetime.
-    private synchronized InetAddress @Unmodifiable [] encryptedAddresses() throws UnknownHostException {
+    /// Obtains the encrypted answer independently of the system resolver and caches it for its advertised lifetime.
+    synchronized InetAddress @Unmodifiable [] encryptedAddresses() throws UnknownHostException {
         if (cached != null && System.nanoTime() - expires < 0) {
             return cached.addresses().toArray(InetAddress[]::new);
         }

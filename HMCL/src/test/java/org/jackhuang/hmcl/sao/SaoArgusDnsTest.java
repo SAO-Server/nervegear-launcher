@@ -27,14 +27,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.net.ssl.ExtendedSSLSession;
+import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.TrustManagerFactory;
+import java.io.IOException;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.ProxySelector;
+import java.net.Socket;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpRequest;
@@ -43,6 +48,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -68,6 +75,23 @@ class SaoArgusDnsTest {
         assertFalse(SaoArgusHttp.usesArgusDns(ORIGIN, ProxySelector.of(InetSocketAddress.createUnresolved("proxy.example", 8080))));
         assertFalse(SaoArgusHttp.usesArgusDns(URI.create("https://argus.saooath.com.example/"), null));
         assertFalse(SaoArgusHttp.usesArgusDns(URI.create("http://127.0.0.1/"), null));
+    }
+
+    /// A public-looking system answer still needs a recovery path if its TCP connection fails.
+    @Test
+    void gameDirectRouteCanRecoverEvenWithPublicSystemDns() throws Exception {
+        InetAddress address = InetAddress.getByName("192.0.2.1");
+        var dns = new SaoArgusDns(host -> new InetAddress[]{address}, () -> fail("No lookup before any socket is opened"));
+        var agent = new SaoArgusGameAgent(null, dns);
+        var gameRoute = agent.select(ORIGIN).get(0);
+        assertEquals(Proxy.Type.HTTP, gameRoute.type());
+        assertTrue(((InetSocketAddress) gameRoute.address()).getAddress().isLoopbackAddress());
+        assertSame(gameRoute, agent.select(ORIGIN.resolve("sessionserver/session/minecraft/join")).get(0));
+        assertEquals(List.of(Proxy.NO_PROXY), agent.select(URI.create("https://other.example:20001/")));
+        assertEquals(List.of(Proxy.NO_PROXY), agent.select(URI.create("https://argus.saooath.com/")));
+
+        var proxy = ProxySelector.of(InetSocketAddress.createUnresolved("proxy.example", 8080));
+        assertEquals(proxy.select(ORIGIN), new SaoArgusGameAgent(proxy, dns).select(ORIGIN));
     }
 
     /// Resolves the exact IPv4/IPv6 loopback failure and briefly reuses a successful provider answer.
@@ -116,6 +140,124 @@ class SaoArgusDnsTest {
                 () -> new SaoArgusDns.Answer(List.of(InetAddress.getByName("1.2.3." + lookups.incrementAndGet())), 0));
         assertEquals("1.2.3.1", rotating.resolve(SaoArgusDns.HOST)[0].getHostAddress());
         assertEquals("1.2.3.2", rotating.resolve(SaoArgusDns.HOST)[0].getHostAddress());
+    }
+
+    /// A refused system TCP route recovers before the game sends exactly one authenticated HTTPS request.
+    @Test
+    void gameTcpRefusalRecoversBeforeTlsAndSendsOnePost(@TempDir Path temporary) throws Exception {
+        InetAddress refused = InetAddress.getByName("192.0.2.1");
+        InetAddress alternate = InetAddress.getByName("192.0.2.2");
+        AtomicInteger lookups = new AtomicInteger();
+        var dns = new SaoArgusDns(host -> new InetAddress[]{refused}, () -> {
+            lookups.incrementAndGet();
+            return new SaoArgusDns.Answer(List.of(refused, alternate), 60);
+        });
+        SSLContext tls = fixtureTls(temporary);
+        var server = HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(tls));
+        AtomicInteger requests = new AtomicInteger();
+        var received = new AtomicReference<>("");
+        server.createContext("/sessionserver/session/minecraft/join", exchange -> {
+            requests.incrementAndGet();
+            try (exchange) {
+                var session = ((com.sun.net.httpserver.HttpsExchange) exchange).getSSLSession();
+                var names = ((ExtendedSSLSession) session).getRequestedServerNames();
+                String sni = names.isEmpty() ? "" : ((SNIHostName) names.get(0)).getAsciiName();
+                received.set(sni + " " + exchange.getRequestHeaders().getFirst("Host") + " "
+                        + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                exchange.sendResponseHeaders(204, -1);
+            }
+        });
+        server.start();
+        try {
+            List<InetAddress> attempts = Collections.synchronizedList(new ArrayList<>());
+            var route = SaoArgusTunnel.open(dns, (address, timeout) -> {
+                attempts.add(address);
+                if (address.equals(refused)) throw new ConnectException("Connection refused");
+                if (!address.equals(alternate)) throw new ConnectException("Unexpected fixture candidate");
+                return openFixtureSocket(server.getAddress(), timeout);
+            });
+            assertEquals(204, gameJoin(route, tls));
+            assertEquals(List.of(refused, alternate), attempts);
+            assertEquals(1, lookups.get());
+            assertEquals(1, requests.get());
+            assertEquals("argus.saooath.com argus.saooath.com:20001 fixture-join-body", received.get());
+
+            var healthy = new SaoArgusDns(host -> new InetAddress[]{alternate},
+                    () -> fail("A healthy system route must not ask encrypted DNS"));
+            assertEquals(204, gameJoin(SaoArgusTunnel.open(healthy,
+                    (address, timeout) -> openFixtureSocket(server.getAddress(), timeout)), tls));
+            assertEquals(2, requests.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /// A trusted certificate for a different host still fails before the game sends its HTTPS body.
+    @Test
+    void gameTcpRecoveryKeepsHostnameVerification(@TempDir Path temporary) throws Exception {
+        InetAddress primary = InetAddress.getByName("192.0.2.1");
+        InetAddress recovery = InetAddress.getByName("192.0.2.2");
+        AtomicInteger lookups = new AtomicInteger();
+        var dns = new SaoArgusDns(host -> new InetAddress[]{primary}, () -> {
+            lookups.incrementAndGet();
+            return new SaoArgusDns.Answer(List.of(recovery), 60);
+        });
+        SSLContext wrongName = fixtureTls(temporary, "other.example");
+        var server = HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(wrongName));
+        AtomicInteger requests = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                exchange.sendResponseHeaders(204, -1);
+            }
+        });
+        server.start();
+        try {
+            var route = SaoArgusTunnel.open(dns, (address, timeout) -> {
+                if (address.equals(primary)) throw new ConnectException("Connection refused");
+                return openFixtureSocket(server.getAddress(), timeout);
+            });
+            assertThrows(SSLException.class, () -> gameJoin(route, wrongName));
+            assertEquals(1, lookups.get());
+            assertEquals(0, requests.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /// Runs the same HTTPS CONNECT and POST API used by the game's authlib-injector.
+    private static int gameJoin(Proxy proxy, SSLContext tls) throws IOException {
+        var url = ORIGIN.resolve("sessionserver/session/minecraft/join").toURL();
+        var connection = (HttpsURLConnection) url.openConnection(proxy);
+        connection.setSSLSocketFactory(tls.getSocketFactory());
+        connection.setConnectTimeout(5_000);
+        connection.setReadTimeout(5_000);
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        byte[] payload = "fixture-join-body".getBytes(StandardCharsets.UTF_8);
+        connection.setFixedLengthStreamingMode(payload.length);
+        try {
+            try (var stream = connection.getOutputStream()) {
+                stream.write(payload);
+            }
+            return connection.getResponseCode();
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /// Dials the local TLS fixture with the production connector's supplied timeout.
+    private static Socket openFixtureSocket(InetSocketAddress address, int timeoutMillis) throws IOException {
+        var socket = new Socket(Proxy.NO_PROXY);
+        try {
+            socket.connect(address, timeoutMillis);
+            return socket;
+        } catch (IOException failure) {
+            socket.close();
+            throw failure;
+        }
     }
 
     /// Sends one request across a forced-address TLS connection and refuses a hostname mismatch before any HTTP request.
@@ -172,12 +314,17 @@ class SaoArgusDnsTest {
         }
     }
 
-    /// Creates a throwaway key and trusts only its certificate for the local HTTPS test.
+    /// Creates a throwaway certificate for the official hostname.
     private static SSLContext fixtureTls(Path temporary) throws Exception {
+        return fixtureTls(temporary, SaoArgusDns.HOST);
+    }
+
+    /// Creates a throwaway key and trusts only its certificate for the local HTTPS test.
+    private static SSLContext fixtureTls(Path temporary, String hostname) throws Exception {
         Path storePath = temporary.resolve("argus.p12");
         Path keytool = Path.of(System.getProperty("java.home"), "bin", "keytool");
         var process = new ProcessBuilder(keytool.toString(), "-genkeypair", "-alias", "fixture",
-                "-keyalg", "EC", "-dname", "CN=" + SaoArgusDns.HOST, "-ext", "san=dns:" + SaoArgusDns.HOST,
+                "-keyalg", "EC", "-dname", "CN=" + hostname, "-ext", "san=dns:" + hostname,
                 "-validity", "2", "-storetype", "PKCS12", "-storepass", "fixture-test",
                 "-keystore", storePath.toString()).redirectErrorStream(true).start();
         if (!process.waitFor(20, TimeUnit.SECONDS)) {
