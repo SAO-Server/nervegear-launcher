@@ -27,7 +27,6 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Slider;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
@@ -833,7 +832,6 @@ final class SaoApps {
     static SaoFloatWindow logs(SaoLauncherService s, Runnable close) {
         VBox crashBox = new VBox(4);
         crashBox.setMinHeight(0);
-        crashBox.setMaxHeight(206);
         follow(s.lastCrash(), () -> {
             @Nullable SaoData.Crash c = s.lastCrash().get();
             crashBox.getChildren().clear();
@@ -841,48 +839,19 @@ final class SaoApps {
             crashBox.setManaged(c != null);
             if (c == null) return;
             String summary = c.detail().isBlank() ? c.reason() : c.detail() + "\n\n" + c.reason();
-            TextArea detail = new TextArea(summary);
-            detail.setEditable(false);
-            detail.setWrapText(true);
-            detail.setFont(Font.font("Monospaced", 11.5));
-            detail.getStyleClass().addAll("vr-field", "vr-crash-summary");
-            detail.setMinHeight(90);
-            detail.setPrefHeight(126);
-            detail.setMaxWidth(Double.MAX_VALUE);
-            detail.positionCaret(0);
-            Button copy = button("复制技术详情");
-            copy.setOnAction(e -> {
-                ClipboardContent content = new ClipboardContent();
-                content.putString(summary);
-                Clipboard.getSystemClipboard().setContent(content);
-            });
+            var details = new SaoDiagnosticDetails();
+            details.setText(summary);
             Button report = button("打开崩溃报告");
             report.setOnAction(e -> s.openFile(c.report()));
-            Button feedback = SaoUiKit.accent("一键导出日志");
-            Text packed = dim("", 11.5);
-            packed.setWrappingWidth(380);
-            feedback.setOnAction(e -> {
-                feedback.setDisable(true);
-                packed.getStyleClass().setAll("vr-dim");
-                packed.setText("正在导出日志…");
-                SaoDialogs.feedback(s, err -> {
-                    feedback.setDisable(false);
-                    if (err == null) { packed.setText("日志已保存到桌面，可提交给维护团队。"); SaoHelmetPage.exportToast(packed.getText()); }
-                    else {
-                        packed.getStyleClass().setAll("vr-warn");
-                        packed.setText(err);
-                    }
-                });
-            });
-            var details = new javafx.scene.control.TitledPane("技术详情", detail);
-            details.setExpanded(false);
+            Text graphicsStatus = dim("", 11.5);
+            graphicsStatus.setWrappingWidth(560);
             String reason = c.graphics() ? "游戏无法使用当前的图形设置。可关闭光影，或检查显卡驱动后重试。"
                     : SaoErrorPresentation.describe("游戏异常退出", c.reason()).inline();
             Text headline = ink(reason, 12.5);
             headline.setWrappingWidth(560);
             crashBox.getChildren().addAll(headline, details);
-            if (c.graphics()) crashBox.getChildren().add(graphicsFixes(s, packed));
-            crashBox.getChildren().addAll(new HBox(6, copy, report, feedback), packed);
+            if (c.graphics()) crashBox.getChildren().addAll(graphicsFixes(s, graphicsStatus), graphicsStatus);
+            crashBox.getChildren().add(new HBox(6, report, SaoDialogs.exportButton(s)));
         });
         VBox lines = new VBox(1);
         Runnable fill = () -> {

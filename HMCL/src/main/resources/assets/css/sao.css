@@ -404,4 +404,26 @@
 
 /* Selectable crash evidence inherits the current field palette without the TextArea's white viewport. */
 .vr-crash-summary .content { -fx-background-color: transparent; }
-.vr-crash-summary .scroll-pane, .vr-crash-summary .viewport { -fx-background-color: transparent; }
+.vr-crash-summary .scroll-pane, .vr-crash-summary .viewport, .vr-crash-summary .scroll-bar .track { -fx-background-color: transparent; }
+
+/* Diagnostics use the visor panel and accent with a readable keyboard focus and button label. */
+.theme-sao.vr-diagnostic-dialog { -fx-border-radius: 6; }
+.theme-sao.vr-diagnostic-dialog .vr-diagnostic-symbol .vr-icon { -fx-fill: #a75a15; }
+.theme-sao-dark .vr-diagnostic-dialog .vr-diagnostic-symbol .vr-icon { -fx-fill: #f5ad56; }
+.theme-sao.vr-diagnostic-dialog .vr-accent,
+.theme-sao.vr-diagnostic-dialog .vr-accent:hover,
+.theme-sao.vr-diagnostic-dialog .vr-accent:pressed,
+.theme-sao.vr-diagnostic-dialog .vr-button:hover,
+.theme-sao.vr-diagnostic-dialog .vr-chip:hover,
+.theme-sao.vr-diagnostic-dialog .vr-chip:selected { -fx-text-fill: #30200d; }
+.theme-sao.vr-diagnostic-dialog .vr-accent .vr-icon { -fx-fill: #30200d; }
+.theme-sao.vr-diagnostic-dialog .vr-dim { -fx-fill: #626367; }
+.theme-sao.vr-diagnostic-dialog .vr-good { -fx-fill: #247544; }
+.theme-sao.vr-diagnostic-dialog .vr-warn { -fx-fill: #985623; }
+.theme-sao-dark .vr-diagnostic-dialog .vr-dim { -fx-fill: #aeafb7; }
+.theme-sao-dark .vr-diagnostic-dialog .vr-good { -fx-fill: #6fd08f; }
+.theme-sao-dark .vr-diagnostic-dialog .vr-warn { -fx-fill: #f5a95a; }
+.theme-sao.vr-diagnostic-dialog .vr-button:focused,
+.theme-sao.vr-diagnostic-dialog .vr-chip:focused { -fx-border-color: #a75a15; -fx-border-width: 1; -fx-border-insets: -2; }
+.theme-sao-dark .vr-diagnostic-dialog .vr-button:focused,
+.theme-sao-dark .vr-diagnostic-dialog .vr-chip:focused { -fx-border-color: #ffbd68; }

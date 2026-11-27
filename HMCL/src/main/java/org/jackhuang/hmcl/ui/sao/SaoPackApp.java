@@ -29,18 +29,12 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.DragEvent;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
 import org.jackhuang.hmcl.sao.SaoData;
@@ -212,37 +206,8 @@ final class SaoPackApp {
         errorAction.visibleProperty().bind(errorAction.textProperty().isNotEmpty());
         errorAction.managedProperty().bind(errorAction.visibleProperty());
 
-        TextArea details = new TextArea();
-        details.setEditable(false);
-        details.setWrapText(true);
-        details.setFont(Font.font("Monospaced", 11.5));
-        details.getStyleClass().addAll("vr-field", "vr-crash-summary");
-        details.setMinWidth(0);
-        details.setPrefHeight(106);
-        details.setMaxHeight(Region.USE_PREF_SIZE);
-
-        ToggleButton showDetails = chip("查看详情", null);
-        showDetails.setFocusTraversable(true);
-        showDetails.textProperty().bind(javafx.beans.binding.Bindings.when(showDetails.selectedProperty())
-                .then("收起详情").otherwise("查看详情"));
-        showDetails.visibleProperty().bind(details.textProperty().isNotEmpty());
-        showDetails.managedProperty().bind(showDetails.visibleProperty());
-        details.visibleProperty().bind(showDetails.selectedProperty().and(showDetails.visibleProperty()));
-        details.managedProperty().bind(details.visibleProperty());
-
-        Button copyDetails = button("复制详情");
-        copyDetails.setFocusTraversable(true);
-        copyDetails.visibleProperty().bind(details.visibleProperty());
-        copyDetails.managedProperty().bind(copyDetails.visibleProperty());
-        copyDetails.setOnAction(e -> {
-            ClipboardContent content = new ClipboardContent();
-            content.putString(details.getText());
-            Clipboard.getSystemClipboard().setContent(content);
-        });
-        HBox detailActions = new HBox(8, showDetails, copyDetails);
-        detailActions.visibleProperty().bind(showDetails.visibleProperty());
-        detailActions.managedProperty().bind(detailActions.visibleProperty());
-        VBox errorBox = new VBox(6, errorSummary, errorAction, detailActions, details);
+        var details = new SaoDiagnosticDetails();
+        VBox errorBox = new VBox(6, errorSummary, errorAction, details, SaoDialogs.exportButton(s));
         errorBox.visibleProperty().bind(errorSummary.textProperty().isNotEmpty());
         errorBox.managedProperty().bind(errorBox.visibleProperty());
 
@@ -350,11 +315,7 @@ final class SaoPackApp {
                 errorSummary.setText("");
                 errorAction.setText("");
             }
-            if (!detailText.equals(details.getText())) {
-                showDetails.setSelected(false);
-                details.setText(detailText);
-                details.positionCaret(0);
-            }
+            details.setText(detailText);
 
             SaoInstallProgress ip = s.installProgress().get();
             String st;

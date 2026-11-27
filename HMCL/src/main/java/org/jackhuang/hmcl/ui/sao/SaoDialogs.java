@@ -19,23 +19,23 @@
 package org.jackhuang.hmcl.ui.sao;
 
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.DialogPane;
+import org.jackhuang.hmcl.sao.SaoData.FeedbackZip;
 import org.jackhuang.hmcl.sao.SaoLauncherService;
+import org.jackhuang.hmcl.ui.Controllers;
+import org.jackhuang.hmcl.ui.SVG;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.time.LocalTime;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 import static org.jackhuang.hmcl.util.logging.Logger.LOG;
 
-/// HMCL's own pop-ups in the launcher's look (James, 9 Nov: "所有hmcl可能会跳的弹窗都restyle了吗").
-///
-/// JavaFX alerts that open their own window (start-up checks, the known-crash notice) get [#style(Alert)]: our
-/// panel, no system title bar, 浅色 or 深色 as the screen is. Dialogs inside the main window (Controllers.dialog:
-/// messages, the licence, Microsoft sign-in, task progress) follow `sao-hmcl.css` and `.theme-sao-dark` on the scene
-/// root. The 一键反馈 hook for the crash card is [#feedback(SaoLauncherService)].
+/// In-window NerveGear diagnostics and styling for HMCL's native startup prompts.
 @NotNullByDefault
 public final class SaoDialogs {
     /// Not instantiable.
@@ -115,7 +115,7 @@ public final class SaoDialogs {
         if (alert.getAlertType() == Alert.AlertType.ERROR) {
             @Nullable SaoLauncherService service = SaoHelmetPage.diagnosticService();
             if (service != null) {
-                alert.getDialogPane().setExpandableContent(exportButton(service));
+                alert.getDialogPane().setExpandableContent(nativeExportButton(service));
                 alert.getDialogPane().setExpanded(true);
             }
         }
@@ -172,93 +172,67 @@ public final class SaoDialogs {
         return "data:text/css;charset=UTF-8;base64," + java.util.Base64.getEncoder().encodeToString(css.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    /// 一键反馈 on the crash card: the engine's `buildFeedbackZip()`, then the zip shown in the file manager.
-    ///
-    /// @param s    the engine
-    /// @param done gets null when the zip is there, else the reason it failed (on the FX thread)
-    static void feedback(SaoLauncherService s, java.util.function.Consumer<@Nullable String> done) {
-        s.buildFeedbackZip().whenComplete((zip, err) -> javafx.application.Platform.runLater(() -> {
-            if (err == null) {
-                show(s, zip);
-                done.accept(null);
+    /// Builds the feedback ZIP and returns the saved artifact or a concise failure on the JavaFX thread.
+    static void feedback(SaoLauncherService service,
+                         BiConsumer<@Nullable FeedbackZip, @Nullable String> done) {
+        service.buildFeedbackZip().whenComplete((zip, error) -> javafx.application.Platform.runLater(() -> {
+            if (error == null) {
+                done.accept(zip, null);
                 return;
             }
-            Throwable t = err instanceof java.util.concurrent.CompletionException && err.getCause() != null ? err.getCause() : err;
-            LOG.warning("SAO: feedback zip failed", t);
-            done.accept(SaoErrorPresentation.describe("无法导出日志", t).inline());
+            LOG.warning("SAO: feedback zip failed", error);
+            done.accept(null, SaoErrorPresentation.describe(SaoErrorPresentation.LOG_EXPORT, error).inline());
         }));
     }
 
-    /// Adds diagnostics to HMCL error panes while preserving their existing actions.
+    /// Adds the same log-export action to HMCL's in-window error panes.
     public static void addDiagnosticAction(javafx.scene.layout.HBox actions) {
         @Nullable SaoLauncherService service = SaoHelmetPage.diagnosticService();
         if (service != null) actions.getChildren().add(exportButton(service));
     }
 
-    /// Visible single-click diagnostic action shared by settings and failure windows.
-    static javafx.scene.control.Button exportButton(SaoLauncherService service) {
-        javafx.scene.control.Button button = SaoUiKit.button("一键导出日志");
-        button.setOnAction(e -> {
+    /// Opens the common export flow from settings, logs or an installation failure.
+    static Button exportButton(SaoLauncherService service) {
+        var button = SaoUiKit.button("导出日志");
+        button.setFocusTraversable(true);
+        button.setGraphic(SaoUiKit.icon(SVG.DOWNLOAD, 15));
+        button.setOnAction(event -> Controllers.dialog(new SaoDiagnosticDialog(service, "导出日志", "", "", true)));
+        return button;
+    }
+
+    /// Preserves one-click feedback from a native alert while it owns input focus.
+    private static Button nativeExportButton(SaoLauncherService service) {
+        var button = SaoUiKit.button("导出日志");
+        button.setFocusTraversable(true);
+        button.setOnAction(event -> {
             button.setDisable(true);
             button.setText("正在导出…");
-            feedback(service, (@Nullable String error) -> {
+            feedback(service, (zip, error) -> {
                 button.setDisable(false);
-                button.setText("一键导出日志");
-                SaoHelmetPage.exportToast(error == null ? "日志已保存到桌面，可提交给维护团队。" : error);
+                button.setText("导出日志");
+                if (zip != null) revealFeedback(zip);
+                SaoHelmetPage.exportToast(zip == null ? Objects.requireNonNullElse(error, "无法导出日志。") : "日志已导出");
             });
         });
         return button;
     }
 
-    /// Shows player guidance first and keeps support data available behind an expandable panel.
+    /// Shows actionable failures on the launcher stage with an optional technical disclosure.
     static void failure(SaoLauncherService service, String message) {
         var failure = SaoErrorPresentation.describe(message);
-        Alert alert = style(new Alert(Alert.AlertType.ERROR));
-        DialogPane pane = alert.getDialogPane();
-        pane.setPrefWidth(520);
-        var heading = new javafx.scene.control.Label(failure.summary());
-        heading.setWrapText(true);
-        heading.setStyle("-fx-font-size: 17px; -fx-font-weight: bold;");
-        var action = new javafx.scene.control.Label(failure.action());
-        action.setWrapText(true);
-        var body = new javafx.scene.layout.VBox(10, heading);
-        if (!failure.action().isBlank()) body.getChildren().add(action);
-        body.getChildren().add(exportButton(service));
-        pane.setContent(body);
-        pane.setExpandableContent(failure.details().isBlank() ? null : diagnosticPreview(failure.details()));
-        pane.setExpanded(false);
-        alert.show();
+        Controllers.dialog(new SaoDiagnosticDialog(service, failure.summary(), failure.action(), failure.details(), false));
     }
 
-    /// Keeps exception text selectable and scrollable at a fixed height.
-    private static javafx.scene.control.TextArea diagnosticPreview(String details) {
-        var field = new javafx.scene.control.TextArea(details);
-        field.setEditable(false);
-        field.setWrapText(true);
-        field.setPrefRowCount(7);
-        field.setMaxHeight(170);
-        field.setAccessibleText("技术详情");
-        return field;
-    }
-
-    /// Consumes the previous abnormal-run notice once, without entering any account flow.
+    /// Presents abnormal-run feedback in the same dialog without entering any account flow.
     static void previousCrash(SaoLauncherService service) {
-        if (!service.consumePreviousCrash()) return;
-        Alert alert = style(new Alert(Alert.AlertType.CONFIRMATION));
-        alert.setContentText("启动器上次异常退出。可导出日志，提交给维护团队。");
-        javafx.scene.control.ButtonType export = new javafx.scene.control.ButtonType("一键导出日志");
-        alert.getButtonTypes().setAll(export, new javafx.scene.control.ButtonType("关闭"));
-        alert.setOnHidden(e -> {
-            if (alert.getResult() == export) feedback(service, (@Nullable String error) ->
-                    SaoHelmetPage.exportToast(error == null ? "日志已保存到桌面，可提交给维护团队。" : error));
-        });
-        alert.show();
+        if (service.consumePreviousCrash()) {
+            Controllers.dialog(new SaoDiagnosticDialog(service, "启动器上次异常退出",
+                    "可导出日志，帮助维护团队定位问题。", "", false));
+        }
     }
 
-    /// Reveals the backend's committed feedback archive while retaining the older path-only service seam.
-    private static void show(SaoLauncherService s, @Nullable Object result) {
-        if (result instanceof org.jackhuang.hmcl.sao.SaoData.FeedbackZip zip)
-            org.jackhuang.hmcl.ui.FXUtils.showFileInExplorer(zip.path());
-        else if (result instanceof Path p) s.openFile(p);
+    /// Selects the committed archive in the file manager on the desktop.
+    static void revealFeedback(FeedbackZip zip) {
+        if (!Boolean.getBoolean("java.awt.headless")) org.jackhuang.hmcl.ui.FXUtils.showFileInExplorer(zip.path());
     }
 }

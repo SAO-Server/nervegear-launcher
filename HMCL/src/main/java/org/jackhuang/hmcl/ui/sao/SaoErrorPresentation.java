@@ -45,6 +45,8 @@ final class SaoErrorPresentation {
     private static final Pattern SPACE_NEEDED = Pattern.compile("(?:还需要|还差)\\s+(\\d+(?:\\.\\d+)?)\\s+GB");
     /// Restricts the size of the in-window diagnostic preview.
     private static final int DETAIL_LIMIT = 32_768;
+    /// The operation name used for errors during log export.
+    static final String LOG_EXPORT = "无法导出日志";
     /// Escalation for failures without a reliable diagnosis.
     private static final String RETRY = "暂时无法确定原因。请重试，若问题持续，请导出日志并联系维护团队。";
 
@@ -91,6 +93,7 @@ final class SaoErrorPresentation {
         String details = SaoLauncherService.sanitizeDiagnostic(raw);
         if (details.length() > DETAIL_LIMIT) details = details.substring(0, DETAIL_LIMIT) + "\n\n其余详情见导出的日志。";
         String reason = raw.toLowerCase(Locale.ROOT);
+        boolean exportingLogs = headline.equals(LOG_EXPORT);
         boolean timedOut = cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException
                 || contains(reason, "timed out", "timeout", "超时");
         var mods = MOD_FAILURES.matcher(raw);
@@ -109,7 +112,8 @@ final class SaoErrorPresentation {
         if (contains(reason, "空间不够", "空间不足", "disk full", "no space left", "not enough space")) {
             var amount = SPACE_NEEDED.matcher(raw);
             String space = amount.find() ? "仍需释放 " + amount.group(1) + " GB。" : "";
-            return new Message("磁盘可用空间不足", space + "请释放所需空间，或在设置中更换游戏位置后重试。", details);
+            return new Message("磁盘可用空间不足", space + (exportingLogs
+                    ? "请释放磁盘空间后重试。" : "请释放所需空间，或在设置中更换游戏位置后重试。"), details);
         }
         if (contains(reason, "无法检查后台游戏进程", "cim 退出码", "cim退出码"))
             return new Message("无法确认后台游戏是否已退出", "请关闭游戏窗口，再重新打开启动器。", details);
@@ -118,7 +122,8 @@ final class SaoErrorPresentation {
         if (contains(reason, "原游戏位置不可用", "请先连接游戏所在磁盘", "找不到游戏位置", "找不到游戏目录"))
             return new Message("游戏位置不可用", "请重新连接游戏所在磁盘，或在设置中选择已有游戏数据的位置。", details);
         if (cause instanceof AccessDeniedException || contains(reason, "权限", "accessdeniedexception", "access is denied", "permission denied", "只读"))
-            return new Message(headline, "启动器无法访问所需文件。请检查文件夹的读写权限，或选择其他位置。", details);
+            return new Message(headline, exportingLogs
+                    ? "请确认日志保存位置可写后重试。" : "启动器无法访问所需文件。请检查文件夹的读写权限，或选择其他位置。", details);
         if (contains(reason, "beta 测试更新已关闭"))
             return new Message("此文件属于测试更新", "请使用正式版本。参与测试时，可在设置中开启 Beta 更新。", details);
         if (contains(reason, "不会降级", "版本较新", "refusing to downgrade"))
@@ -179,7 +184,7 @@ final class SaoErrorPresentation {
             else if (contains(reason, "下载", "downloadexception")) headline = "下载未完成";
             else if (contains(reason, "卸载")) headline = "卸载未完成";
         }
-        return new Message(headline, RETRY, details);
+        return new Message(headline, exportingLogs ? "请重试。" : RETRY, details);
     }
 
     /// Account errors retain curated validation and server policy messages.
