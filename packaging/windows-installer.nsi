@@ -42,11 +42,10 @@ ShowUninstDetails nevershow
 Var IsUpgrade
 Var FinishTitle
 Var FinishText
-Var VolumePath
 Var NewFiles
 
 ; Fresh installs choose both program and initial game-data location. Upgrades retain the registered location.
-!define MUI_DIRECTORYPAGE_TEXT_TOP "启动器、游戏、整合包和存档都放在这个文件夹内，约需 5 GB。C 盘空间小，请选择其他盘的文件夹，例如 D:\Games\NerveGear。以后可在设置 → 游戏位置搬家。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "请选择启动器的安装文件夹。游戏和整合包稍后在启动器里安装，建议为它们另留至少 5 GB。游戏位置可在设置里更改。"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPre
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckWritable
 !insertmacro MUI_PAGE_DIRECTORY
@@ -124,7 +123,7 @@ Function DirectoryPre
   done:
 FunctionEnd
 
-; Actual NTFS/free-space/write checks; no reliance on the small program payload size.
+; Check the launcher payload on this drive. The launcher checks the game budget when installing the pack.
 Function CheckWritable
 !ifdef SAO_BETA
   ; Protect the stable edition and any foreign app payload, including custom paths and silent installs.
@@ -149,29 +148,23 @@ Function CheckWritable
   ${EndIf}
   FileClose $0
   Delete "$INSTDIR\.nervegear-write-test"
-  StrCmp $IsUpgrade 1 done
+  StrCmp $IsUpgrade 1 check_space
   System::Call 'kernel32::GetVolumePathNameW(w "$INSTDIR", w .r1, i ${NSIS_MAX_STRLEN}) i.r0'
   StrCmp $0 0 probe_failed
-  StrCpy $VolumePath $1
   System::Call 'kernel32::GetVolumeInformationW(w r1, p 0, i 0, p 0, p 0, p 0, w .r2, i ${NSIS_MAX_STRLEN}) i.r0'
   StrCmp $0 0 probe_failed
   StrCmp $2 "NTFS" check_space
   MessageBox MB_OK|MB_ICONEXCLAMATION "这个盘是 $2 格式，不能装在这里（需要 NTFS）。" /SD IDOK
   Abort
   check_space:
-  System::Call 'kernel32::GetDiskFreeSpaceExW(w "$VolumePath", *l .r3, p 0, p 0) i.r0'
+  System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .r3, p 0, p 0) i.r0'
   StrCmp $0 0 probe_failed
-  System::Int64Op $3 >= 5368709120
+  System::Int64Op ${SIZE_KB} * 1024
+  Pop $0
+  System::Int64Op $3 >= $0
   Pop $0
   StrCmp $0 1 done
-  System::Int64Op 5368709120 - $3
-  Pop $3
-  System::Int64Op $3 + 1073741823
-  Pop $3
-  System::Int64Op $3 / 1073741824
-  Pop $3
-  StrCpy $1 $VolumePath 1
-  MessageBox MB_OK|MB_ICONEXCLAMATION "$1 盘空间不够，还需要 $3 GB" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "剩余空间不足以安装启动器，请释放空间或选择其他文件夹。" /SD IDOK
   Abort
   probe_failed:
   MessageBox MB_OK|MB_ICONSTOP "无法检查磁盘格式或剩余空间，请换一个本地文件夹。" /SD IDOK
@@ -198,8 +191,6 @@ FunctionEnd
 Section "Install"
   Call WaitForLauncher
   Call CheckWritable
-  ; Include the game/pack/Java budget in the directory page's required-space display.
-  AddSize 5242880
   ; Extract completely before touching the installed app. A previous interrupted update requires recovery first.
   IfFileExists "$INSTDIR\.nervegear-update-old\*.*" recovery_needed
   IfFileExists "$INSTDIR\.nervegear-update-new\*.*" recovery_needed

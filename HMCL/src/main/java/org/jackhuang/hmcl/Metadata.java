@@ -67,8 +67,8 @@ public final class Metadata {
     public static final String CONTACT_URL = "";
     /// Product changelog endpoint is not configured yet.
     public static final String CHANGELOG_URL = "";
-    /// License files ship with the source and launcher; no upstream web endpoint is opened.
-    public static final String EULA_URL = "";
+    /// Public source repository for this launcher fork.
+    public static final String SOURCE_URL = "https://github.com/Wanzho/NerveGear-Launcher";
     /// Product community endpoint is not configured yet.
     public static final String GROUPS_URL = "";
     /// Stable fork channel also prevents the legacy dev/nightly announcement from being constructed.

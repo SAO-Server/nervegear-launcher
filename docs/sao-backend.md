@@ -23,7 +23,7 @@ Explicit deployment overrides are `sao.dir` / `SAO_OATH_LOCAL_HOME`, `sao.home` 
 
 The HMCL updater is an inert compatibility facade: neither automatic nor manual checks schedule networking, and `--apply-to` is rejected without writing a jar. Legacy Terracotta navigation remains inert. The dedicated SAO host/join actions lazily prepare HMCL's verified Terracotta bundle, start one owned transport and request a room; leave/shutdown cancels its task graph and terminates its process tree. Reading the room property or constructing the engine never starts that work. The upstream development/nightly announcement branch is disabled by the fork's stable channel. The Countly-named crash-report class in this revision formats a local report only; there is no Countly upload transport in this source.
 
-Metadata publishing, update, documentation, community, EULA, contact and changelog URLs are empty. Unsupported-Java boot errors no longer offer an HMCL download link. Microsoft authentication implementation and the `MICROSOFT_AUTH_ID` build-time environment input are preserved.
+Metadata publishing, update, documentation, community, contact and changelog URLs are empty. The launcher license and disclaimer are displayed offline from its bundled license file. Unsupported-Java boot errors no longer offer an HMCL download link. Microsoft authentication implementation and the `MICROSOFT_AUTH_ID` build-time environment input are preserved.
 
 ## Frontend integration boundary
 

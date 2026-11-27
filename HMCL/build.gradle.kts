@@ -415,6 +415,9 @@ val argusGameAgent = tasks.register<ShadowJar>("argusGameAgent") {
 }
 
 tasks.processResources {
+    into("assets/legal") {
+        from(rootProject.file("LICENSE"))
+    }
     into("assets/sao/auth") {
         from(argusGameAgent.flatMap { it.archiveFile })
     }

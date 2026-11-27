@@ -36,6 +36,7 @@ import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.TransferMode;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -51,6 +52,7 @@ import org.jackhuang.hmcl.sao.SaoData;
 import org.jackhuang.hmcl.sao.SaoLauncherService;
 import org.jackhuang.hmcl.ui.Controllers;
 import org.jackhuang.hmcl.ui.SVG;
+import org.jackhuang.hmcl.ui.construct.LauncherLicense;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -363,7 +365,7 @@ final class SaoApps {
         ToggleGroup sizes = new ToggleGroup();
         var settings = SaoUiKit.settings();
         javafx.beans.property.DoubleProperty scale = settings != null ? settings.saoTextScaleProperty() : new javafx.beans.property.SimpleDoubleProperty(1);
-        HBox sizeRow = new HBox(6);
+        FlowPane sizeRow = new FlowPane(6, 6);
         String[] names = {"小", "标准", "大", "特大"};
         double[] factors = {0.9, 1, 1.15, 1.3};
         for (int i = 0; i < names.length; i++) {
@@ -378,7 +380,7 @@ final class SaoApps {
 
         // 外观 (James, 9 Nov: "你设计个深色的版本？", "按跟随系统/时间来定"): live, saved, 跟随系统 by default.
         ToggleGroup looks = new ToggleGroup();
-        HBox lookRow = new HBox(6);
+        FlowPane lookRow = new FlowPane(6, 6);
         SaoTheme.Mode chosen = SaoTheme.Mode.of(s.preference(SaoHelmetPage.THEME_KEY, SaoTheme.Mode.SYSTEM.key));
         for (SaoTheme.Mode m : SaoTheme.Mode.values()) {
             ToggleButton c = chip(m.label, looks);
@@ -392,7 +394,9 @@ final class SaoApps {
         }
         keepOne(looks);
 
-        VBox left = column(318,
+        // Two 313 px columns and the central rule fit within the 664 px window content area.
+        double columnWidth = 313;
+        VBox left = column(columnWidth,
                 memHead, memory, memAuto,
                 rule(),
                 key("游戏窗口"), windowRow,
@@ -409,13 +413,12 @@ final class SaoApps {
         Button folder = button("打开游戏文件夹");
         folder.setOnAction(e -> s.openFolder(SaoData.Folder.GAME));
         Text where = dim(s.instanceDir().toString(), 11);
-        where.setWrappingWidth(318);
         Button uninstall = button("一键卸载");
         uninstall.getStyleClass().add("vr-danger");
 
         // 画质 (James approved: "除了可选模组外全做"): the backend writes the game's settings at the next safe launch.
         ToggleGroup presets = new ToggleGroup();
-        HBox presetRow = new HBox(6);
+        FlowPane presetRow = new FlowPane(6, 6);
         String[][] presetNames = {{"AUTO", "自动"}, {"FAST", "流畅"}, {"BALANCED", "均衡"}, {"QUALITY", "画质"}};
         for (String[] pn : presetNames) {
             SaoData.GraphicsPreset gp = SaoData.GraphicsPreset.valueOf(pn[0]);
@@ -433,7 +436,7 @@ final class SaoApps {
         }));
         // 游戏启动后: what the launcher does while the game runs.
         ToggleGroup behaviours = new ToggleGroup();
-        HBox behaviourRow = new HBox(6);
+        FlowPane behaviourRow = new FlowPane(6, 6);
         String[][] behaviourNames = {{"HIDE", "隐藏到后台"}, {"KEEP", "保持打开"}, {"CLOSE", "离线时关闭"}};
         for (String[] bn : behaviourNames) {
             SaoData.LauncherBehavior lb = SaoData.LauncherBehavior.valueOf(bn[0]);
@@ -447,24 +450,22 @@ final class SaoApps {
         ToggleButton modifiedMods = toggle(s.allowModifiedModsOffline());
         modifiedMods.selectedProperty().addListener((o, a, b) -> s.setAllowModifiedModsOffline(b));
         Text modHelp = dim("仅在「离线游玩」时允许使用自行增删或替换的模组。进服时仍会校验。", 10.5);
-        modHelp.setWrappingWidth(305);
         VBox localPlay = new VBox(5, row(key("离线游玩允许修改模组"), modifiedMods), modHelp);
         localPlay.setVisible(!Metadata.SAO_BETA);
         localPlay.managedProperty().bind(localPlay.visibleProperty());
         ToggleButton beta = toggle(s.betaQuickUpdates());
         beta.selectedProperty().addListener((o, a, b) -> s.setBetaQuickUpdates(b));
         Text betaHelp = dim("开启后可拖入你信任的模组和启动器测试更新包。", 10.5);
-        betaHelp.setWrappingWidth(305);
         VBox betaUpdates = new VBox(5, row(key("Beta 测试更新"), beta), betaHelp);
         @Nullable String installedPack = s.installedVersion().get();
-        VBox right = column(318,
+        VBox right = new VBox(8,
                 row(key("画质"), suggested), presetRow,
                 key("游戏启动后"), behaviourRow,
                 rule(),
                 key("启动参数（高级）"), jvm,
                 rule(),
                 key(installedPack != null ? "整合包 v" + installedPack : "整合包 · 未安装"),
-                new HBox(8, repair, folder),
+                new FlowPane(8, 6, repair, folder),
                 localPlay,
                 betaUpdates,
                 SaoDialogs.exportButton(s),
@@ -476,11 +477,20 @@ final class SaoApps {
                 uninstall,
                 grow(),
                 where);
-        HBox main = columns(left, column(318, scroll(right)));
+        // Fit the settings to the actual viewport, which is narrower when the scrollbar appears.
+        right.setMinWidth(0);
+        for (Text details : List.of(modHelp, betaHelp, where))
+            details.wrappingWidthProperty().bind(right.widthProperty().subtract(2));
+        ScrollPane advanced = scroll(right);
+        advanced.setMinHeight(0);
+        HBox main = columns(left, column(columnWidth, advanced));
         VBox confirm = SaoMotion.reveal(uninstallConfirm(s));
         SaoMotion.reveal(main);
         confirm.setVisible(false);
+        main.managedProperty().bind(main.visibleProperty());
+        confirm.managedProperty().bind(confirm.visibleProperty());
         StackPane body = new StackPane(main, confirm);
+        body.setMinHeight(0);
         VBox.setVgrow(body, Priority.ALWAYS);
         uninstall.setOnAction(e -> {
             main.setVisible(false);
@@ -1111,8 +1121,15 @@ final class SaoApps {
         Text hmcl = dim("本启动器基于 Hello Minecraft! Launcher (HMCL) 3.17，"
                 + "Copyright © huangyuhui 及贡献者，按 GNU GPL v3 开源，源代码公开。", 12);
         hmcl.setWrappingWidth(360);
+        Button source = button("启动器源码");
+        source.setOnAction(event -> SaoUi.linkOpener.accept(Metadata.SOURCE_URL));
+        source.setFocusTraversable(true);
+        Button license = button("查看软件许可");
+        license.setOnAction(event -> LauncherLicense.show());
+        license.setFocusTraversable(true);
         VBox right = column(370,
                 key("基于"), hmcl,
+                new FlowPane(8, 6, source, license),
                 rule(),
                 key("开源许可"),
                 lines("HMCL", "GPL v3"),
