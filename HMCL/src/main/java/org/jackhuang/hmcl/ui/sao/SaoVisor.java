@@ -18,6 +18,8 @@
 // 刀剑神域·誓约 启动器, a fork of Hello Minecraft! Launcher
 package org.jackhuang.hmcl.ui.sao;
 
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import org.jetbrains.annotations.NotNullByDefault;
 
 /// The NerveGear visor seen from inside: the glass over the dark ground, the arc of the ear pad at the bottom,
@@ -79,27 +81,40 @@ final class SaoVisor {
     /// @param clock  whether the display is on
     /// @return the raster
     static SaoRaster renderFrame(int width, int height, boolean clock) {
-        // James, 7 Nov: "on top helmet, pixels are clearly seen": drawn at 2-3 times the size and averaged down, so
-        // the recess, the arc, the clock and the battery have smooth edges.
+        return renderFrameRows(width, height, clock, false);
+    }
+
+    /// Updates the lit clock and battery using the same supersampled pixel grid as a full render.
+    /// The static frame below the indicators is already present in the target image.
+    static void refreshFrameStatus(WritableImage target) {
+        var patch = renderFrameRows((int) target.getWidth(), (int) target.getHeight(), true, true);
+        target.getPixelWriter().setPixels(0, 0, patch.w, patch.h, PixelFormat.getIntArgbInstance(),
+                patch.px, 0, patch.w);
+    }
+
+    /// Composites the static frame and optional status together before antialiasing.
+    /// The shorter buffer has the same transform and row alignment as the full frame.
+    private static SaoRaster renderFrameRows(int width, int height, boolean clock, boolean statusOnly) {
         int k = width < 1500 ? 3 : 2;
-        SaoRaster c = new SaoRaster(width * k, height * k);
         fitTo(width * k, height * k);
+        // Both status indicators end above design row 128, including their soft edges.
+        int rows = statusOnly ? Math.max(1, Math.min(height, (int) Math.ceil(Y(128) / k))) : height;
+        SaoRaster c = new SaoRaster(width * k, rows * k);
         ss = k;
-        // James, 7 Nov: "can u make this take up less space? by contracting it": the launcher's arc keeps the
-        // episode's shape, squashed toward the bottom edge.
         squash = ARC_SQUASH;
-        // James, 7 Nov: "是不是头盔本身是歪的？是的话你给头盔调一下": the episode's helmet sits off the middle (the
-        // recess centre at 619, the arc's lowest point at 624, of 1280), so the launcher's stands it straight.
         straight = true;
-        arc(c, 1);
-        recess(c, 1);
-        if (clock) {
-            clock(c, 1);
-            battery(c, 1);
+        try {
+            arc(c, 1);
+            recess(c, 1);
+            if (clock) {
+                clock(c, 1);
+                battery(c, 1);
+            }
+        } finally {
+            straight = false;
+            squash = 1;
+            ss = 1;
         }
-        straight = false;
-        squash = 1;
-        ss = 1;
         return c.downsample(k);
     }
 

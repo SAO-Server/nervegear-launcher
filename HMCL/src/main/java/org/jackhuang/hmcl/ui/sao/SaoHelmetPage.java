@@ -42,6 +42,7 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.effect.BlendMode;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
@@ -109,7 +110,7 @@ public final class SaoHelmetPage extends StackPane {
     /// The helmet in front of the windows, display off.
     private @Nullable Image frameDark;
     /// The helmet in front of the windows, display on.
-    private @Nullable Image frameLit;
+    private @Nullable WritableImage frameLit;
     /// The helmet in front.
     private final ImageView frame = new ImageView();
     /// Size and minute the visor was last rendered at.
@@ -753,39 +754,71 @@ public final class SaoHelmetPage extends StackPane {
         }
         if (w <= 1 || h <= 1) return;
         if (previewResize(w, h, k)) return;
-        screen.resizeRelocate(Math.floor((pw - w) / 2), Math.floor((ph - h) / 2), w, h);
-        screenClip.setWidth(w);
-        screenClip.setHeight(h);
+        double x = Math.floor((pw - w) / 2);
+        double y = Math.floor((ph - h) / 2);
+        if (screen.getLayoutX() != x || screen.getLayoutY() != y || screen.getWidth() != w || screen.getHeight() != h)
+            screen.resizeRelocate(x, y, w, h);
+
+        boolean resized = w != renderedW || h != renderedH || k != renderedK;
+        double s = Math.min(w / EW, h / EH);
+        if (resized) resizeVisor(w, h, k, s);
+
         long minute = System.currentTimeMillis() / 60000;
         int battery = SaoBattery.version;
-        if (w != renderedW || h != renderedH || k != renderedK || minute != renderedMinute || battery != renderedBattery) {
-            renderedBattery = battery;
-            boolean resized = w != renderedW || h != renderedH || k != renderedK;
-            renderedW = w;
-            renderedH = h;
-            renderedK = k;
+        if (frameLit != null && (resized || minute != renderedMinute || battery != renderedBattery)) {
+            SaoVisor.refreshFrameStatus(frameLit);
             renderedMinute = minute;
-            int iw = (int) Math.round(w * k), ih = (int) Math.round(h * k);
-            if (resized) glass.setImage(SaoVisor.renderGlass(iw, ih).image());
-            frameDark = SaoVisor.renderFrame(iw, ih, false).image();
-            frameLit = SaoVisor.renderFrame(iw, ih, true).image();
-            frame.setImage(poweredOn ? frameLit : frameDark);
-            for (ImageView v : new ImageView[]{glass, frame}) {
-                v.setFitWidth(w);
-                v.setFitHeight(h);
-            }
-            world.setWidth(w * k);
-            world.setHeight(h * k);
-            worldShrink.setX(1 / k);
-            worldShrink.setY(1 / k);
-            if (resized) {
-                // The still reflection covers the glass, which is the 16:9 screen.
-                glint.setFitWidth(w);
-                glint.setFitHeight(h);
-                glint.relocate(0, 0);
-            }
+            renderedBattery = battery;
         }
-        double s = Math.min(w / EW, h / EH);
+
+        // James, 14 Nov: "我想要游戏内的效果" and "在窗口外动的话，里面这东西也不会动": poll the global cursor relative to
+        // the window (clamped to [-0.5, 0.5] outside) and answer on this exact frame with no trailing ease.
+        // James, 15 Nov: "试一版干脆去掉任何抖动的" (asked: 画面不动): by default the helmet view stays still; no
+        // mouse follow, no breathing. -Dsao.follow=true brings the same-frame follow back.
+        if (FOLLOW) {
+            pollPointer(pw, ph);
+            lookX = headX;
+            lookY = headY;
+        } else {
+            lookX = 0;
+            lookY = 0;
+        }
+        // Only the finished picture moves (James, 8 Nov: "请优化"): the space stays still, so JavaFX keeps its 3D
+        // render and only shifts it, in whole screen pixels so the text stays sharp.
+        if (BREATHE) world.setTranslateY(Math.round(s * BREATH_PX * breath(t) * k) / k);
+        // James, 14 Nov: "为什么要invert" / "为什么要动的幅度这么大", then (asked) "画面跟着鼠标走": the picture moves the
+        // same way as the mouse on BOTH axes (mouse right → windows right, mouse up → windows up), small.
+        // SaoHelmetTurnTest checks both directions through the same Rotate setup.
+        if (FOLLOW) {
+            turnY.setAngle(turnYDeg(lookX));
+            turnX.setAngle(turnXDeg(lookY));
+        }
+        placeCharacter();
+    }
+
+    /// Rebuilds the visor and applies static geometry only when its size or screen density changes.
+    private void resizeVisor(int w, int h, double k, double s) {
+        renderedW = w;
+        renderedH = h;
+        renderedK = k;
+        int iw = (int) Math.round(w * k), ih = (int) Math.round(h * k);
+        glass.setImage(SaoVisor.renderGlass(iw, ih).image());
+        var dark = SaoVisor.renderFrame(iw, ih, false);
+        frameDark = dark.image();
+        frameLit = dark.image();
+        frame.setImage(poweredOn ? frameLit : frameDark);
+
+        for (ImageView image : new ImageView[]{glass, frame, glint}) {
+            image.setFitWidth(w);
+            image.setFitHeight(h);
+            image.relocate(0, 0);
+        }
+        screenClip.setWidth(w);
+        screenClip.setHeight(h);
+        world.setWidth(w * k);
+        world.setHeight(h * k);
+        worldShrink.setX(1 / k);
+        worldShrink.setY(1 / k);
         SaoFloatWindow.fitScale = s;
         SaoDialogs.setScale(s);
         SaoUiKit.setWindowDensity(s * k);
@@ -804,40 +837,15 @@ public final class SaoHelmetPage extends StackPane {
         coverShift.setX(w / 2.0 - EW / 2 * s);
         coverShift.setY(h / 2.0 - EH / 2 * s);
 
-        // The head turns about the eye: the space moves the other way, near windows more than far ones.
         double eye = -(h / 2.0) / Math.tan(HALF_FOV) / s;
-        // James, 14 Nov: "我想要游戏内的效果" and "在窗口外动的话，里面这东西也不会动": poll the global cursor relative to
-        // the window (clamped to [-0.5, 0.5] outside) and answer on this exact frame with no trailing ease.
-        // James, 15 Nov: "试一版干脆去掉任何抖动的" (asked: 画面不动): by default the helmet view stays still; no
-        // mouse follow, no breathing. -Dsao.follow=true brings the same-frame follow back.
-        if (FOLLOW) {
-            pollPointer(pw, ph);
-            lookX = headX;
-            lookY = headY;
-        } else {
-            lookX = 0;
-            lookY = 0;
-        }
-        // Only the finished picture moves (James, 8 Nov: "请优化"): the space stays still, so JavaFX keeps its 3D
-        // render and only shifts it, in whole screen pixels so the text stays sharp.
-        world.setTranslateY(BREATHE ? Math.round(s * BREATH_PX * breath(t) * k) / k : 0);
         turnY.setPivotX(EW / 2);
         turnY.setPivotY(EH / 2);
         turnY.setPivotZ(eye);
         turnX.setPivotX(EW / 2);
         turnX.setPivotY(EH / 2);
         turnX.setPivotZ(eye);
-        // James, 14 Nov: "为什么要invert" / "为什么要动的幅度这么大", then (asked) "画面跟着鼠标走": the picture moves the
-        // same way as the mouse on BOTH axes (mouse right → windows right, mouse up → windows up), small.
-        // SaoHelmetTurnTest checks both directions through the same Rotate setup.
-        turnY.setAngle(turnYDeg(lookX));
-        turnX.setAngle(turnXDeg(lookY));
-
         black.resizeRelocate(0, 0, w, h);
         boot.fit(w, h, s);
-        glass.relocate(0, 0);
-        frame.relocate(0, 0);
-        placeCharacter();
     }
 
     /// Reuses one high-resolution picture through a resize gesture, then returns to the original live renderer.
