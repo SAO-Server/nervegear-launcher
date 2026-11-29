@@ -19,6 +19,7 @@ package org.jackhuang.hmcl.sao;
 
 import com.sun.javafx.tk.RenderJob;
 import com.sun.javafx.tk.Toolkit;
+import com.sun.management.HotSpotDiagnosticMXBean;
 import com.sun.prism.GraphicsPipeline;
 import com.sun.prism.ResourceFactory;
 import com.sun.prism.impl.ResourcePool;
@@ -29,6 +30,7 @@ import org.jackhuang.hmcl.util.platform.OperatingSystem;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.management.ManagementFactory;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -79,7 +81,7 @@ final class SaoHiddenTextures {
             long pressure = pool.max() - IDLE_BUDGET;
             if (before <= IDLE_BUDGET + 32 * MIB || pressure <= 0 || session != generation) return;
             long previousTarget = pool.target();
-            try {
+            try (@Nullable HeapReserve reserve = lowerHeapReserve()) {
                 // Use the normal eviction path without allocating a texture or lowering the persistent VRAM limit.
                 pool.prepareForAllocation(pressure);
             } finally {
@@ -89,6 +91,52 @@ final class SaoHiddenTextures {
             LOG.info("Hidden launcher Direct3D textures: " + before / MIB + " -> " + after / MIB + " MiB");
         } catch (RuntimeException | LinkageError unavailable) {
             LOG.debug("Hidden texture cleanup unavailable", unavailable);
+        }
+    }
+
+    /// Temporarily lets a G1 collection already requested by Prism return more unused heap.
+    /// Any custom heap ratios remain in effect. Unsupported VMs still run the graphics cleanup.
+    private static @Nullable HeapReserve lowerHeapReserve() {
+        try {
+            return HeapReserve.lower();
+        } catch (RuntimeException | LinkageError unavailable) {
+            LOG.debug("Hidden heap sizing unavailable", unavailable);
+            return null;
+        }
+    }
+
+    /// Restores normal heap sizing as soon as the render job ends.
+    private record HeapReserve(HotSpotDiagnosticMXBean vm) implements AutoCloseable {
+        /// HotSpot heap occupancy controls, applied in an order that preserves min <= max.
+        private static final String MIN_FREE = "MinHeapFreeRatio", MAX_FREE = "MaxHeapFreeRatio";
+
+        /// Narrows the default G1 reserve for the duration of the existing texture cleanup.
+        private static @Nullable HeapReserve lower() {
+            @Nullable HotSpotDiagnosticMXBean vm = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+            if (vm == null || !Boolean.parseBoolean(vm.getVMOption("UseG1GC").getValue())) return null;
+            var min = vm.getVMOption(MIN_FREE);
+            var max = vm.getVMOption(MAX_FREE);
+            if (!min.isWriteable() || !max.isWriteable() || !min.getValue().equals("40") || !max.getValue().equals("70"))
+                return null;
+
+            var reserve = new HeapReserve(vm);
+            vm.setVMOption(MIN_FREE, "10");
+            try {
+                vm.setVMOption(MAX_FREE, "25");
+                return reserve;
+            } catch (RuntimeException | LinkageError unavailable) {
+                reserve.close();
+                throw unavailable;
+            }
+        }
+
+        /// Restores the default upper limit before increasing the lower one.
+        @Override public void close() {
+            try {
+                vm.setVMOption(MAX_FREE, "70");
+            } finally {
+                vm.setVMOption(MIN_FREE, "40");
+            }
         }
     }
 }
