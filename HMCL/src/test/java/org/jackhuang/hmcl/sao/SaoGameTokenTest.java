@@ -119,6 +119,11 @@ class SaoGameTokenTest {
 
     /// Builds the production launch account for the synthetic session against the stand-in.
     private SaoOathLaunchAccount account(Api api, Runnable invalid) {
+        return account(api, invalid, null);
+    }
+
+    /// Allows the fixture to supply the same companion path prepared for official accounts.
+    private SaoOathLaunchAccount account(Api api, Runnable invalid, @Nullable Path gameDns) {
         URI root = api.root();
         GameProfile profile = new GameProfile(UUID.fromString(PROFILE.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5")), "TokenFixture");
         YggdrasilSession session = new YggdrasilSession("fixture-client", FULL, profile, List.of(profile), Map.of());
@@ -130,7 +135,7 @@ class SaoGameTokenTest {
         };
         String metadata = Base64.getEncoder().encodeToString("{}".getBytes(StandardCharsets.UTF_8));
         return new SaoOathLaunchAccount(new AuthlibInjectorServer(root.toString()), provider, "TokenFixture", session,
-                new SaoAccountClient(() -> root, () -> "zh_cn"), metadata, artifact, null, () -> true, invalid,
+                new SaoAccountClient(() -> root, () -> "zh_cn"), metadata, artifact, gameDns, () -> true, invalid,
                 (instance, server) -> { throw new AssertionError("No ticket in this test"); });
     }
 
@@ -171,6 +176,17 @@ class SaoGameTokenTest {
             assertEquals(List.of("POST /authserver/validate auth=-", "POST /sao/game-token auth=Bearer " + FULL), api.requests,
                     "Session token goes only to the account API: validate body and game-token bearer");
             assertEquals("<access token>", org.jackhuang.hmcl.util.logging.Logger.filterForbiddenToken(GAME), "Game token is redacted in logs");
+        }
+    }
+
+    /// The actual launch plan must load the DNS and diagnostics agent before authlib-injector.
+    @Test void gameLaunchPassesBothAgentsInStartupOrder() throws Exception {
+        try (Api api = new Api(200)) {
+            Path gameDns = temporary.resolve("ARGUS game agent.jar");
+            var launch = plan(account(api, () -> fail("A valid launch must not sign out"), gameDns));
+            assertEquals(List.of("-javaagent:" + gameDns,
+                            "-javaagent:" + temporary.resolve("authlib-injector.jar") + "=" + api.root()),
+                    handedToGame(launch).stream().filter(argument -> argument.startsWith("-javaagent:")).toList());
         }
     }
 

@@ -157,7 +157,7 @@ final class SaoOathLaunchAccount extends AuthlibInjectorAccount {
         /// Adds the same injector arguments as HMCL, with no password and no legacy stdin account handoff.
         @Override public Arguments getLaunchArguments(@Nullable LaunchOptions options) {
             var arguments = new Arguments();
-            if (gameDns != null) arguments.addJVMArguments("-javaagent:" + gameDns);
+            if (gameDns != null) arguments = arguments.addJVMArguments("-javaagent:" + gameDns);
             return arguments.addJVMArguments("-javaagent:" + artifact.location() + "=" + api,
                     "-Dauthlibinjector.side=client", "-Dauthlibinjector.yggdrasil.prefetched=" + metadata);
         }
