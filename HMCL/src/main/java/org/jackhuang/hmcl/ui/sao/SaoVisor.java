@@ -98,24 +98,51 @@ final class SaoVisor {
         int k = width < 1500 ? 3 : 2;
         fitTo(width * k, height * k);
         // Both status indicators end above design row 128, including their soft edges.
-        int rows = statusOnly ? Math.max(1, Math.min(height, (int) Math.ceil(Y(128) / k))) : height;
-        SaoRaster c = new SaoRaster(width * k, rows * k);
+        int topRows = Math.max(1, Math.min(height, (int) Math.ceil(Y(128) / k)));
         ss = k;
         squash = ARC_SQUASH;
         straight = true;
         try {
-            arc(c, 1);
-            recess(c, 1);
-            if (clock) {
-                clock(c, 1);
-                battery(c, 1);
+            int bottomRow = arcStartRow(k, height);
+            if (statusOnly || bottomRow < topRows) {
+                var full = new SaoRaster(width * k, (statusOnly ? topRows : height) * k);
+                arc(full, 1);
+                frameTop(full, clock);
+                return full.downsample(k);
             }
+            // No supersampled pixels are needed between the recess and the bottom arc.
+            var frame = new SaoRaster(width, height);
+            var top = new SaoRaster(width * k, topRows * k);
+            frameTop(top, clock);
+            top.downsampleInto(k, frame);
+            if (bottomRow < height) {
+                var bottom = new SaoRaster(width * k, height * k, bottomRow * k, height * k);
+                arc(bottom, 1);
+                bottom.downsampleInto(k, frame);
+            }
+            return frame;
         } finally {
             straight = false;
             squash = 1;
             ss = 1;
         }
-        return c.downsample(k);
+    }
+
+    /// Conservative first row touched by the bottom arc, including the one-pixel antialiasing fringe.
+    private static int arcStartRow(int k, int height) {
+        float first = 720;
+        for (float edge : SaoVisorData.BOTTOM_EDGE) first = Math.min(first, edge);
+        first = 720 - (720 - first) * ARC_SQUASH;
+        return Math.max(0, Math.min(height, (int) Math.floor(Y(first) / k) - 1));
+    }
+
+    /// Draws the recess and optional status indicators at the top of the visor.
+    private static void frameTop(SaoRaster raster, boolean clock) {
+        recess(raster, 1);
+        if (clock) {
+            clock(raster, 1);
+            battery(raster, 1);
+        }
     }
 
     /// Contain-fits the episode picture to a size.

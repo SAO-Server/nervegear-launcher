@@ -32,6 +32,8 @@ final class SaoRaster {
     final int h;
     /// The pixels, ARGB, premultiplied by nothing (straight alpha, opaque ground).
     final int[] px;
+    /// Row at which this buffer starts in the drawing's coordinate space.
+    private final int firstRow;
 
     /// Builds a buffer filled with one colour.
     ///
@@ -39,9 +41,7 @@ final class SaoRaster {
     /// @param h      height
     /// @param ground opaque RGB to start from
     SaoRaster(int w, int h, int ground) {
-        this.w = Math.max(1, w);
-        this.h = Math.max(1, h);
-        px = new int[this.w * this.h];
+        this(w, h);
         java.util.Arrays.fill(px, 0xff000000 | ground);
     }
 
@@ -50,8 +50,14 @@ final class SaoRaster {
     /// @param w width
     /// @param h height
     SaoRaster(int w, int h) {
+        this(w, h, 0, h);
+    }
+
+    /// Allocates just the rows from `firstRow` (inclusive) to `endRow` (exclusive), clipped to the drawing.
+    SaoRaster(int w, int h, int firstRow, int endRow) {
         this.w = Math.max(1, w);
-        this.h = Math.max(1, h);
+        this.h = Math.max(1, Math.min(h, endRow) - firstRow);
+        this.firstRow = firstRow;
         px = new int[this.w * this.h];
     }
 
@@ -94,8 +100,8 @@ final class SaoRaster {
         }
         int minX = Math.max(0, (int) Math.floor(Math.min(x0, Math.min(x1, x2))));
         int maxX = Math.min(w - 1, (int) Math.ceil(Math.max(x0, Math.max(x1, x2))));
-        int minY = Math.max(0, (int) Math.floor(Math.min(y0, Math.min(y1, y2))));
-        int maxY = Math.min(h - 1, (int) Math.ceil(Math.max(y0, Math.max(y1, y2))));
+        int minY = Math.max(firstRow, (int) Math.floor(Math.min(y0, Math.min(y1, y2))));
+        int maxY = Math.min(firstRow + h - 1, (int) Math.ceil(Math.max(y0, Math.max(y1, y2))));
         boolean flat = c0 == c1 && c1 == c2;
         float invArea = 1.0f / area;
         // Edge k is the one opposite corner k; it is "top-left" when it runs leftward horizontally or upward.
@@ -108,7 +114,7 @@ final class SaoRaster {
                 float e1 = (x0 - x2) * (py - y2) - (y0 - y2) * (pxf - x2);
                 float e2 = (x1 - x0) * (py - y0) - (y1 - y0) * (pxf - x0);
                 if (!inside(e0, tl0) || !inside(e1, tl1) || !inside(e2, tl2)) continue;
-                int idx = y * w + x;
+                int idx = (y - firstRow) * w + x;
                 if (!flat && (px[idx] >>> 24) == 255) {
                     // Direct floating-point Gouraud composite with zero-mean TPDF dither so the visor glass behind
                     // translucent dark panels never quantizes into 8-bit contour wedges.
@@ -195,10 +201,17 @@ final class SaoRaster {
     /// @param s the factor the buffer was drawn at
     /// @return a buffer s times smaller
     SaoRaster downsample(int s) {
-        SaoRaster o = new SaoRaster(w / s, h / s);
+        SaoRaster target = new SaoRaster(w / s, h / s);
+        downsampleInto(s, target);
+        return target;
+    }
+
+    /// Resolves a band into an empty destination at the corresponding row, using the original sample positions.
+    void downsampleInto(int s, SaoRaster target) {
         int n = s * s;
-        for (int y = 0; y < o.h; y++) {
-            for (int x = 0; x < o.w; x++) {
+        int targetRow = firstRow / s;
+        for (int y = 0; y < h / s; y++) {
+            for (int x = 0; x < w / s; x++) {
                 long sa = 0, sr = 0, sg = 0, sb = 0;
                 for (int j = 0; j < s; j++) {
                     int row = (y * s + j) * w + x * s;
@@ -211,11 +224,10 @@ final class SaoRaster {
                     }
                 }
                 if (sa == 0) continue;
-                o.px[y * o.w + x] = (int) ((sa + n / 2) / n) << 24 | clamp((int) (sr / sa)) << 16
+                target.px[(targetRow + y) * target.w + x] = (int) ((sa + n / 2) / n) << 24 | clamp((int) (sr / sa)) << 16
                         | clamp((int) (sg / sa)) << 8 | clamp((int) (sb / sa));
             }
         }
-        return o;
     }
 
     /// Copies the buffer into a JavaFX image.

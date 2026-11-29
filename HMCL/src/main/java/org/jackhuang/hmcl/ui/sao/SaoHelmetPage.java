@@ -71,6 +71,8 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.jackhuang.hmcl.ui.sao.SaoUiKit.*;
 
@@ -411,10 +413,6 @@ public final class SaoHelmetPage extends StackPane {
         themeMode = SaoTheme.Mode.of(service.preference(THEME_KEY, SaoTheme.Mode.SYSTEM.key));
         refreshTheme(false);
         if (FXUtils.DARK_MODE != null) FXUtils.DARK_MODE.addListener((o, a, b) -> refreshTheme(false));
-        javafx.animation.Timeline themeTick = new javafx.animation.Timeline(
-                new javafx.animation.KeyFrame(javafx.util.Duration.minutes(1), e -> refreshTheme(true)));
-        themeTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
-        themeTick.play();
         coverDesign.getTransforms().addAll(coverShift, coverFit);
         coverDesign.setPickOnBounds(false);
         cover.getChildren().add(new Group(coverDesign));
@@ -470,20 +468,32 @@ public final class SaoHelmetPage extends StackPane {
             e.consume();
         });
         refreshState();
-        Timeline ping = new Timeline(new KeyFrame(Duration.seconds(60), e -> service.refreshOnline()));
-        ping.setCycleCount(Timeline.INDEFINITE);
-        ping.play();
         service.refreshOnline();
 
         SaoBattery.start();
         sceneProperty().addListener((o, a, b) -> {
+            long refresh = ++refreshGeneration;
             checkAwake();
             if (b == null) return;
+            scheduleRefresh(refresh);
             b.windowProperty().addListener((oo, was, win) -> watchWindow(win));
             watchWindow(b.getWindow());
             hookWindow();
             powerOn();
             measuringHooks();
+        });
+    }
+
+    /// Invalidates pending refreshes when this page is detached or moved to another scene.
+    private long refreshGeneration;
+
+    /// Refreshes the theme and online state without keeping the JavaFX animation timer active in the background.
+    private void scheduleRefresh(long generation) {
+        CompletableFuture.delayedExecutor(1, TimeUnit.MINUTES, Platform::runLater).execute(() -> {
+            if (generation != refreshGeneration) return;
+            scheduleRefresh(generation);
+            refreshTheme(true);
+            service.refreshOnline();
         });
     }
 
