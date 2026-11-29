@@ -496,6 +496,8 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
         extras = new SaoExtras(root, game, settings, online, logs, installer, () -> source, this::embeddedVersion, gameRunning::get, production);
         if (versionMetadata != null) extras.updateQuark(versionMetadata.quark());
         lifecycle = new SaoLauncherLifecycle(SaoPackEngine::publish, new SaoLauncherLifecycle.Window() {
+            /// Releases unused Windows textures during a hidden game session.
+            private final SaoHiddenTextures hiddenTextures = new SaoHiddenTextures();
             /// Implicit-exit setting to restore after the hidden main window returns.
             private boolean implicitExit;
             /// Hides only in the production engine; fixture construction never initializes a stage or toolkit.
@@ -508,10 +510,12 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
                 Platform.setImplicitExit(false);
                 // The screen may hold the hide until the game shows its own visor (see SaoHandoff).
                 stage.hide();
+                hiddenTextures.afterHide(stage);
             }
 
             /// Restores the main window while the engine finishes processing the exit.
             @Override public void show() {
+                hiddenTextures.cancel();
                 if (closed.get()) return;
                 oath.friends.notifications.attention(true, false);
                 if (!production) return;
