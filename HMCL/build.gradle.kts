@@ -394,6 +394,7 @@ val compileArgusGameAgent = tasks.register<JavaCompile>("compileArgusGameAgent")
             "**/SaoArgusDns.java",
             "**/SaoHttpDeadline.java",
             "**/SaoArgusGameAgent.java",
+            "**/SaoArgusGameLog.java",
             "**/SaoArgusTunnel.java",
         )
     })

@@ -231,7 +231,7 @@ final class SaoExtras implements AutoCloseable {
             }
             return new SaoFeedbackZip(root, game.instanceDir(), feedbackDownloads,
                     new SaoFeedbackSanitizer(System.getProperty("user.home", ""), System.getProperty("user.name", "")), diagnosticRoots)
-                    .build(summary.toString(), launcherLogs, logs.snapshot());
+                    .build(summary.toString(), launcherLogs, logs.capturedSnapshot());
         });
     }
 

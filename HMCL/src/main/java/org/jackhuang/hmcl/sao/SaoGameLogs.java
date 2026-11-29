@@ -40,6 +40,8 @@ final class SaoGameLogs {
     private final Path instance;
     /// Bounded sanitized lines, guarded by this object.
     private final ArrayDeque<String> lines = new ArrayDeque<>();
+    /// Distinguishes captured process output from the previous game's on-disk log.
+    private boolean hasLiveOutput;
 
     /// Current-run events delivered under the ring lock, before any coalesced snapshot.
     private java.util.function.Consumer<java.util.Optional<String>> observer = event -> {};
@@ -64,13 +66,28 @@ final class SaoGameLogs {
     }
 
     /// Starts a fresh run; older on-disk logs remain eligible for an explicit support export.
-    synchronized void clear() { lines.clear(); liveSanitizer = sanitizer().stream(); observer.accept(java.util.Optional.empty()); }
+    synchronized void clear() {
+        lines.clear();
+        hasLiveOutput = false;
+        liveSanitizer = sanitizer().stream();
+        observer.accept(java.util.Optional.empty());
+    }
 
     /// Adds complete lines and caps the ring even when one process callback contains multiple line breaks.
-    synchronized void append(String text) { append(text, true); }
+    synchronized void append(String text) {
+        if (!hasLiveOutput) {
+            if (!lines.isEmpty()) {
+                lines.clear();
+                liveSanitizer = sanitizer().stream();
+            }
+            hasLiveOutput = true;
+        }
+        append(text, true);
+    }
 
     /// Historical disk loading never emits current-run readiness events.
     private synchronized void append(String text, boolean live) {
+        if (!live && hasLiveOutput) return;
         for (String line : text.split("\\R", -1)) {
             String sanitized = liveSanitizer.line(line);
             String visible = sanitized.length() > 32768 ? sanitized.substring(0, 32768) : sanitized;
@@ -82,6 +99,11 @@ final class SaoGameLogs {
 
     /// Returns a stable immutable snapshot for a coalesced JavaFX publication.
     synchronized @Unmodifiable List<String> snapshot() { return List.copyOf(lines); }
+
+    /// Excludes the historical fallback from the captured output entry in the feedback ZIP.
+    synchronized @Unmodifiable List<String> capturedSnapshot() {
+        return hasLiveOutput ? snapshot() : List.of();
+    }
 
     /// Loads the newest stored log line by line, replacing malformed legacy bytes without changing the file.
     void loadPrevious() throws IOException {
@@ -136,8 +158,12 @@ final class SaoGameLogs {
         Path temporary = SaoInstanceFiles.temporaryExport(absolute);
         try {
             try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temporary))) {
-                zip.putNextEntry(new ZipEntry("captured-game.log"));
-                zip.write(String.join("\n", snapshot()).getBytes(StandardCharsets.UTF_8)); zip.closeEntry();
+                @Unmodifiable List<String> captured = capturedSnapshot();
+                if (!captured.isEmpty()) {
+                    zip.putNextEntry(new ZipEntry("captured-game.log"));
+                    zip.write(String.join("\n", captured).getBytes(StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
                 for (String folder : List.of("logs", "crash-reports")) {
                     Path directory = SaoPackFiles.resolve(instance, folder);
                     if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) continue;

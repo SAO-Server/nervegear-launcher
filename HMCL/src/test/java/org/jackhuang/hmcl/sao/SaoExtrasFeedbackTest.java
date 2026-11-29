@@ -142,6 +142,48 @@ class SaoExtrasFeedbackTest {
         assertTrue(entries.get("export-notes.txt").contains("启动器未捕获到游戏进程输出"));
     }
 
+    /// A packaged game agent writes its own records, which are exported after that JVM exits.
+    @Test void reopenedLauncherExportsGameConnectionHistory() throws Exception {
+        Path instance = temporary.resolve("instance");
+        Files.createDirectories(instance.resolve("logs"));
+        Files.writeString(instance.resolve("logs/latest.log"), "Minecraft game log");
+        Files.writeString(instance.resolve(SaoArgusGameLog.CURRENT),
+                "ARGUS game TCP connection failed: ConnectException\npassword=GAME_PRIVATE\n" + "x\n".repeat(32768));
+        Path agent = temporary.resolve("agent.jar");
+        try (InputStream resource = Objects.requireNonNull(getClass().getResourceAsStream("/assets/sao/auth/argus-game-dns.jar"))) {
+            Files.copy(resource, agent);
+        }
+        String javaName = org.jackhuang.hmcl.util.platform.OperatingSystem.CURRENT_OS
+                == org.jackhuang.hmcl.util.platform.OperatingSystem.WINDOWS ? "java.exe" : "java";
+        Path javaBinary = Path.of(System.getProperty("java.home"), "bin", javaName);
+        Process game = new ProcessBuilder(javaBinary.toString(), "-javaagent:" + agent, "-version")
+                .directory(instance.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            assertTrue(game.waitFor(15, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(0, game.exitValue());
+        } finally {
+            game.destroyForcibly();
+        }
+
+        var newLauncher = new SaoGameLogs(instance);
+        newLauncher.loadPrevious();
+        assertEquals(List.of("Minecraft game log"), newLauncher.snapshot());
+        var builder = new SaoFeedbackZip(temporary, instance, temporary.resolve("Downloads"),
+                new SaoFeedbackSanitizer("", ""));
+        Map<String, String> entries = unzip(builder.build("fixture", List.of(), newLauncher.capturedSnapshot()).path());
+        assertFalse(entries.containsKey("captured-game.log"));
+        assertEquals("Minecraft game log", entries.get("logs/latest.log").stripTrailing());
+        String current = entries.get(SaoArgusGameLog.CURRENT);
+        assertTrue(current.contains("[pid=" + game.pid() + "] ARGUS game connection recovery initialized"));
+        assertDoesNotThrow(() -> java.time.OffsetDateTime.parse(current.substring(1, current.indexOf(']'))));
+        String previous = entries.get(SaoArgusGameLog.PREVIOUS);
+        assertTrue(previous.contains("ARGUS game TCP connection failed: ConnectException"));
+        assertFalse(previous.contains("GAME_PRIVATE"));
+        newLauncher.append("fresh stderr");
+        assertEquals(List.of("fresh stderr"), newLauncher.capturedSnapshot());
+    }
+
     /// Windows paths, uppercase identities, masked mail and sensitive lines are also removed from live log display.
     @Test void sanitizationHandlesWindowsAndLegacyLogExport() {
         var sanitizer = new SaoFeedbackSanitizer("C:\\Users\\FixtureUser", "FixtureUser");

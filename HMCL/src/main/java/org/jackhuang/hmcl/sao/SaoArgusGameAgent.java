@@ -28,6 +28,7 @@ import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -35,8 +36,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /// Enables scoped ARGUS connection recovery before authlib-injector starts in the game JVM.
 @NotNullByDefault
 public final class SaoArgusGameAgent extends ProxySelector {
-    /// Writes credential-free diagnostics to the captured game log.
-    private static final System.Logger LOG = System.getLogger("NerveGear ARGUS");
     /// Keeps the game's existing proxy settings for all normal routes.
     private final @Nullable ProxySelector original;
     /// Reuses the launcher's DNS policy and positive cache in this process.
@@ -54,11 +53,12 @@ public final class SaoArgusGameAgent extends ProxySelector {
 
     /// Installs the selector before the bundled authlib-injector can open an ARGUS connection.
     public static void premain(@Nullable String ignored) {
+        SaoArgusGameLog.start(Path.of("").toAbsolutePath());
         @Nullable ProxySelector original = ProxySelector.getDefault();
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-        var dns = new SaoArgusDns(http, () -> LOG.log(System.Logger.Level.INFO, "ARGUS game secure DNS fallback succeeded"));
+        var dns = new SaoArgusDns(http,
+                () -> SaoArgusGameLog.record(System.Logger.Level.INFO, "ARGUS game secure DNS fallback succeeded"));
         ProxySelector.setDefault(new SaoArgusGameAgent(original, dns));
-        LOG.log(System.Logger.Level.INFO, "ARGUS game connection recovery initialized");
     }
 
     /// Routes only direct HTTPS requests for the official authentication origin through the recoverable connector.
@@ -69,13 +69,14 @@ public final class SaoArgusGameAgent extends ProxySelector {
         Proxy.Type type = existing.get(0).type();
         if (type != Proxy.Type.DIRECT) {
             if (proxyReported.compareAndSet(false, true))
-                LOG.log(System.Logger.Level.INFO, "ARGUS game route: configured " + type + " proxy");
+                SaoArgusGameLog.record(System.Logger.Level.INFO, "ARGUS game route: configured " + type + " proxy");
             return existing;
         }
         try {
             return List.of(tunnel());
         } catch (IOException unavailable) {
-            LOG.log(System.Logger.Level.WARNING, "ARGUS game connection recovery could not start");
+            SaoArgusGameLog.record(System.Logger.Level.WARNING, "ARGUS game connection recovery could not start: "
+                    + unavailable.getClass().getSimpleName());
             return existing;
         }
     }
@@ -83,6 +84,9 @@ public final class SaoArgusGameAgent extends ProxySelector {
     /// Preserves connection-failure notifications for the original proxy routes.
     @Override
     public void connectFailed(URI uri, SocketAddress target, IOException failure) {
+        if (SaoArgusDns.isGameOrigin(uri))
+            SaoArgusGameLog.record(System.Logger.Level.WARNING, "ARGUS game proxy connection failed: "
+                    + failure.getClass().getSimpleName());
         @Nullable Proxy active = tunnel;
         if (original != null && (active == null || !target.equals(active.address()))) {
             original.connectFailed(uri, target, failure);
@@ -93,7 +97,7 @@ public final class SaoArgusGameAgent extends ProxySelector {
     private synchronized Proxy tunnel() throws IOException {
         if (tunnel == null) {
             tunnel = SaoArgusTunnel.open(dns);
-            LOG.log(System.Logger.Level.INFO, "ARGUS game route: direct with TCP recovery");
+            SaoArgusGameLog.record(System.Logger.Level.INFO, "ARGUS game route: direct with TCP recovery");
         }
         return tunnel;
     }

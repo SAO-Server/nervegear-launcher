@@ -79,6 +79,14 @@ final class SaoFeedbackZip {
                     total += add(zip, "captured-game.log", capturedText(captured));
                 else omitted.add("captured-game.log: 启动器未捕获到游戏进程输出");
                 Map<String, Path> sources = new LinkedHashMap<>();
+                for (String path : List.of(SaoArgusGameLog.CURRENT, SaoArgusGameLog.PREVIOUS)) {
+                    try {
+                        Path source = SaoPackFiles.resolve(instance, path);
+                        if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) sources.put(path, source);
+                    } catch (IOException unavailable) {
+                        omitted.add(path + ": 文件不可读");
+                    }
+                }
                 for (String path : List.of("logs/latest.log", "logs/debug.log", "options.txt")) {
                     Path source = SaoPackFiles.resolve(instance, path);
                     if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) sources.put(path, source);

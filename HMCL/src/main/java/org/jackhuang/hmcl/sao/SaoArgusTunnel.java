@@ -53,8 +53,6 @@ final class SaoArgusTunnel {
     private static final long ROUTE_NANOS = TimeUnit.SECONDS.toNanos(4);
     /// Leaves time for another address if a TCP attempt stalls.
     private static final int ADDRESS_MILLIS = 2_000;
-    /// Writes short, credential-free connection diagnostics.
-    private static final System.Logger LOG = System.getLogger("NerveGear ARGUS");
 
     /// Opens a socket to an already resolved candidate.
     @FunctionalInterface
@@ -92,7 +90,8 @@ final class SaoArgusTunnel {
                         try (client) {
                             forward(client, dns, dialer);
                         } catch (IOException failure) {
-                            LOG.log(System.Logger.Level.DEBUG, "ARGUS game tunnel closed: " + failure.getClass().getSimpleName());
+                            SaoArgusGameLog.record(System.Logger.Level.DEBUG, "ARGUS game tunnel closed: "
+                                    + failure.getClass().getSimpleName());
                         } finally {
                             permits.release();
                         }
@@ -102,7 +101,7 @@ final class SaoArgusTunnel {
                 }
             }
         } catch (IOException unavailable) {
-            LOG.log(System.Logger.Level.WARNING, "ARGUS game DNS tunnel stopped");
+            SaoArgusGameLog.record(System.Logger.Level.WARNING, "ARGUS game DNS tunnel stopped");
         }
     }
 
@@ -120,13 +119,14 @@ final class SaoArgusTunnel {
         try {
             remote = connect(dns, dialer);
         } catch (IOException unavailable) {
-            LOG.log(System.Logger.Level.WARNING, "ARGUS game TCP connection failed: "
+            SaoArgusGameLog.record(System.Logger.Level.WARNING, "ARGUS game TCP connection failed: "
                     + unavailable.getClass().getSimpleName());
             respond(client, "502 Bad Gateway");
             return;
         }
 
         try (remote) {
+            SaoArgusGameLog.record(System.Logger.Level.DEBUG, "ARGUS game TCP connection established");
             client.setSoTimeout(IDLE_MILLIS);
             remote.setSoTimeout(IDLE_MILLIS);
             respond(client, "200 Connection Established");
@@ -167,14 +167,14 @@ final class SaoArgusTunnel {
         try {
             return connectCandidates(dns.systemAddresses(), attempted, dialer);
         } catch (IOException initialFailure) {
-            LOG.log(System.Logger.Level.INFO, "ARGUS game system route failed: "
+            SaoArgusGameLog.record(System.Logger.Level.INFO, "ARGUS game system route failed: "
                     + initialFailure.getClass().getSimpleName() + "; trying encrypted DNS");
             try {
                 Socket recovered = connectCandidates(dns.encryptedAddresses(), attempted, dialer);
-                LOG.log(System.Logger.Level.INFO, "ARGUS game TCP connection recovered through encrypted DNS");
+                SaoArgusGameLog.record(System.Logger.Level.INFO, "ARGUS game TCP connection recovered through encrypted DNS");
                 return recovered;
             } catch (IOException recoveryFailure) {
-                LOG.log(System.Logger.Level.INFO, "ARGUS game encrypted DNS route failed: "
+                SaoArgusGameLog.record(System.Logger.Level.INFO, "ARGUS game encrypted DNS route failed: "
                         + recoveryFailure.getClass().getSimpleName());
                 initialFailure.addSuppressed(recoveryFailure);
                 throw initialFailure;
