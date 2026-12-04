@@ -278,7 +278,7 @@ class SaoOathIntegrationTest {
                     for (int i = messages.size() - 1; i >= 0; i--) {
                         JsonObject object = messages.get(i).getAsJsonObject();
                         if (!object.get("to").getAsString().equals(recipient)) continue;
-                        java.util.regex.Matcher match = java.util.regex.Pattern.compile("(?m)^(?:验证码：|Verification number: )([0-9]{6})$").matcher(object.get("body").getAsString());
+                        java.util.regex.Matcher match = java.util.regex.Pattern.compile("(?m)^(?:验证码：|旧版验证码：|Verification number: )([0-9]{6})$").matcher(object.get("body").getAsString());
                         if (match.find() && !match.group(1).equals(previous)) result.set(match.group(1));
                         break;
                     }

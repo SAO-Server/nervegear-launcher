@@ -59,7 +59,7 @@ final class SaoProofOfWork {
     /// The signature is opaque and is verified by the issuing server when the protected operation is submitted.
     static JsonObject solve(JsonObject challenge, String purpose, String identity, BooleanSupplier cancelled) throws SaoAccountException {
         checkCancelled(cancelled);
-        if (!(purpose.equals("register") || purpose.equals("resend") || purpose.equals("forgot") || purpose.equals("email"))) throw invalid();
+        if (!(purpose.equals("register") || purpose.equals("resend") || purpose.equals("forgot") || purpose.equals("email") || purpose.equals("undo"))) throw invalid();
         String nonce = string(challenge, "nonce", 256);
         String signedPurpose = string(challenge, "purpose", 32);
         String signedIdentity = string(challenge, "identity", 254);

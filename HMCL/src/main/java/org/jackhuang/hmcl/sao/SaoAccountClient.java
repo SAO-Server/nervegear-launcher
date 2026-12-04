@@ -104,7 +104,7 @@ final class SaoAccountClient {
                 JsonObject challenge = jsonAt(origin, "GET", query, null, null);
                 submitted.add("pow", SaoProofOfWork.solve(challenge, purpose, identity, cancelled));
             } catch (SaoAccountException failure) {
-                if (!failure.code().equals("powUnavailable")) throw failure;
+                if (!failure.code().equals("powUnavailable") || purpose.equals("undo")) throw failure;
             }
             SaoProofOfWork.checkCancelled(cancelled);
             return jsonAt(origin, "POST", route, submitted, bearer);
@@ -396,7 +396,11 @@ final class SaoAccountClient {
         if (status >= 500) return new SaoAccountException("账号服务暂时无法处理请求。请稍后重试。", "unavailable", TransportReason.HTTP);
         return switch (message) {
             case "Email verification required." -> new SaoAccountException("此操作需要已验证的邮箱。请先完成邮箱验证。", "needVerify");
-            case "Confirmation expired." -> new SaoAccountException("验证码错误或已过期。请检查邮件中的最新验证码。", "invalidCode");
+            case "Confirmation expired." -> new SaoAccountException(
+                    route.endsWith("/sao/reset") || route.endsWith("/sao/email/undo")
+                            ? "恢复密钥或验证码无效。请核对对应操作的邮件。"
+                            : "验证码错误或已过期。请检查邮件中的最新验证码。",
+                    "invalidCode");
             case "Name reserved." -> new SaoAccountException("这个名字暂不可用", "reservedName");
             case "Destination already registered." -> new SaoAccountException("这个名字已被注册", "nameTaken");
             case "Console approval required for account move." -> new SaoAccountException("账号迁移需要管理员处理", "approvalRequired");

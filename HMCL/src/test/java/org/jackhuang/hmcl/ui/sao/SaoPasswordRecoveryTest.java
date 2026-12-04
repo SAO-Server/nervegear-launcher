@@ -43,12 +43,13 @@ import static org.junit.jupiter.api.Assertions.*;
 /// Exercises the actual recovery window with a controlled service and without showing a stage.
 @NotNullByDefault
 class SaoPasswordRecoveryTest {
-    /// The form waits for email delivery, prevents duplicate submissions, and supports retrying a failed reset.
-    @Test void resetWaitsForCodeAndCanBeRetried() throws Exception {
+    /// The form accepts a key from an existing message and supports retrying a failed reset.
+    @Test void resetAcceptsMailKeyAndCanBeRetried() throws Exception {
         System.setProperty("glass.taskbarApplication", "false");
         Platform.startup(() -> { });
         try {
             verifyRecovery();
+            verifyMailboxUndo();
         } finally {
             Platform.exit();
         }
@@ -57,6 +58,7 @@ class SaoPasswordRecoveryTest {
     /// Fails both requests once, then verifies success and password clearing across JavaFX event callbacks.
     private static void verifyRecovery() throws Exception {
         String password = "TestPassword!";
+        String proof = "ARGUS-" + "a".repeat(43);
         CompletableFuture<@Nullable Void> sendFailed = new CompletableFuture<>(), sendOk = new CompletableFuture<>();
         CompletableFuture<@Nullable Void> resetFailed = new CompletableFuture<>(), resetOk = new CompletableFuture<>();
         ArrayDeque<CompletableFuture<@Nullable Void>> sends = new ArrayDeque<>(List.of(sendFailed, sendOk));
@@ -74,7 +76,7 @@ class SaoPasswordRecoveryTest {
                     case "oathReset" -> {
                         assertNotNull(args);
                         assertEquals("TestPlayer", args[0]);
-                        assertEquals("123456", args[1]);
+                        assertEquals(proof, args[1]);
                         char[] received = (char[]) args[2];
                         assertArrayEquals(password.toCharArray(), received);
                         submitted.add(received);
@@ -88,19 +90,19 @@ class SaoPasswordRecoveryTest {
         SaoFloatWindow form = window.get(10, TimeUnit.SECONDS);
 
         onFxThread(() -> {
-            Button send = button(form, "发送验证码");
-            assertTrue(button(form, "重置密码").isDisabled());
-            assertTrue(field(form, "6 位数字").isDisabled());
+            Button send = button(form, "发送恢复邮件");
+            assertFalse(button(form, "重置密码").isDisabled());
+            assertFalse(field(form, "粘贴恢复密钥或输入六位验证码").isDisabled());
             send.fire();
             send.fire();
             assertTrue(send.isDisabled());
-            assertTrue(button(form, "重置密码").isDisabled());
             assertEquals(1, sends.size());
         });
         sendFailed.completeExceptionally(new IOException("test send failure"));
         onFxThread(() -> {
-            Button send = button(form, "发送验证码");
+            Button send = button(form, "发送恢复邮件");
             assertFalse(send.isDisabled());
+            submit(form, password, proof);
             assertTrue(button(form, "重置密码").isDisabled());
             send.fire();
         });
@@ -108,9 +110,7 @@ class SaoPasswordRecoveryTest {
 
         onFxThread(() -> {
             Button reset = button(form, "重置密码");
-            assertFalse(reset.isDisabled());
-            assertTrue(button(form, "已发送到绑定邮箱").isDisabled());
-            submit(form, password);
+            assertFalse(button(form, "重新发邮件").isDisabled());
             reset.fire();
             assertTrue(reset.isDisabled());
             assertEquals(1, submitted.size());
@@ -124,7 +124,7 @@ class SaoPasswordRecoveryTest {
             assertNotNull(message);
             assertTrue(message.getText().contains("请重试"));
             assertArrayEquals(new char[password.length()], submitted.get(0));
-            submit(form, password);
+            submit(form, password, proof);
             assertTrue(button(form, "重置密码").isDisabled());
             assertEquals(2, submitted.size());
         });
@@ -137,9 +137,46 @@ class SaoPasswordRecoveryTest {
         });
     }
 
+    /// Submits mailbox undo with the pasted key and passes the old address only to resend.
+    private static void verifyMailboxUndo() throws Exception {
+        String proof = "ARGUS-" + "b".repeat(43);
+        List<String> operations = new ArrayList<>();
+        SaoLauncherService service = (SaoLauncherService) Proxy.newProxyInstance(
+                SaoLauncherService.class.getClassLoader(), new Class<?>[]{SaoLauncherService.class},
+                (Object proxy, Method method, Object @Nullable [] args) -> switch (method.getName()) {
+                    case "rememberedOathName" -> "TestPlayer";
+                    case "oathUndoEmail" -> {
+                        assertNotNull(args);
+                        assertEquals("TestPlayer", args[0]);
+                        assertEquals(proof, args[1]);
+                        operations.add("undo");
+                        yield CompletableFuture.completedFuture(null);
+                    }
+                    case "oathResendEmailUndo" -> {
+                        assertNotNull(args);
+                        assertEquals("TestPlayer", args[0]);
+                        assertEquals("older@example.test", args[1]);
+                        operations.add("resend");
+                        yield CompletableFuture.completedFuture(null);
+                    }
+                    default -> throw new AssertionError(method);
+                });
+        FutureTask<SaoFloatWindow> window = new FutureTask<>(() ->
+                SaoAccountApp.make(service, () -> { }, SaoAccountApp.Page.UNDO_EMAIL));
+        Platform.runLater(window);
+        SaoFloatWindow form = window.get(10, TimeUnit.SECONDS);
+        onFxThread(() -> {
+            field(form, "只在重发邮件时填写").setText("older@example.test");
+            button(form, "重发邮件").fire();
+            field(form, "粘贴恢复密钥或输入六位验证码").setText(proof);
+            button(form, "恢复原邮箱").fire();
+            assertEquals(List.of("resend", "undo"), operations);
+        });
+    }
+
     /// Enters valid recovery values and fires the same button as a player.
-    private static void submit(Parent form, String password) {
-        field(form, "6 位数字").setText("123456");
+    private static void submit(Parent form, String password, String code) {
+        field(form, "粘贴恢复密钥或输入六位验证码").setText(code);
         field(form, "至少 8 位，不能有空格").setText(password);
         field(form, "").setText(password);
         button(form, "重置密码").fire();

@@ -38,6 +38,7 @@ import org.jackhuang.hmcl.auth.microsoft.MicrosoftAccount;
 import org.jackhuang.hmcl.sao.SaoData;
 import org.jackhuang.hmcl.setting.Accounts;
 import org.jackhuang.hmcl.sao.SaoLauncherService;
+import org.jackhuang.hmcl.sao.SaoRecoveryProof;
 import org.jackhuang.hmcl.ui.SVG;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -49,8 +50,8 @@ import java.util.regex.Pattern;
 
 import static org.jackhuang.hmcl.ui.sao.SaoUiKit.*;
 
-/// The 誓约账号 window (James, 7 Nov: "这样，你做个账号系统行不"): register, the mailed six-digit code, a forgotten
-/// password and the signed-in account's own settings, one page at a time. Logging in itself is on the player window.
+/// The 誓约账号 window for registration, email verification, recovery, and account settings.
+/// Players sign in from the player window.
 @NotNullByDefault
 final class SaoAccountApp {
     /// Not instantiable.
@@ -58,7 +59,7 @@ final class SaoAccountApp {
     }
 
     /// Which page opens first.
-    enum Page { REGISTER, VERIFY, FORGOT, MANAGE }
+    enum Page { REGISTER, VERIFY, FORGOT, UNDO_EMAIL, MANAGE }
 
     /// A character name: the game's own rule.
     static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
@@ -96,6 +97,7 @@ final class SaoAccountApp {
                 case REGISTER -> register();
                 case VERIFY -> verify();
                 case FORGOT -> forgot();
+                case UNDO_EMAIL -> undoEmail();
                 case MANAGE -> manage();
             };
             SaoMotion.swap(pages, n);
@@ -198,43 +200,26 @@ final class SaoAccountApp {
 
         // -------------------------------------------------------------- forgot
 
+        /// Accepts a proof already in the inbox and optionally requests delivery for the named character.
         private Node forgot() {
-            // James, 14 Nov: "角色名" read like it wanted the email; the server needs the user name (sao_auth forgot).
-            TextField name = field("游戏里的名字，不是邮箱");
-            @Nullable String remembered = s.rememberedOathName();
-            if (remembered != null) name.setText(remembered);
-            TextField code = field("6 位数字");
+            TextField name = recoveryName();
+            PasswordField code = password("粘贴恢复密钥或输入六位验证码");
             PasswordField pw = password("至少 8 位，不能有空格"), again = password("");
             Text problem = warn();
-            Button send = button("发送验证码");
+            Button send = button("发送恢复邮件");
             Button go = accent("重置密码");
             go.setDefaultButton(true);
-            VBox second = new VBox(6, key("验证码"), code, key("新密码"), pw, key("再输一次"), again);
-            second.setDisable(true);
-            go.setDisable(true);
-            send.setOnAction(e -> {
-                String n = name.getText().strip();
-                if (n.contains("@")) {
-                    problem.setText("请输入要找回密码的 ARGUS 游戏昵称。");
-                    return;
-                }
-                if (!NAME.matcher(n).matches()) {
-                    problem.setText("请输入 3–16 位游戏昵称，可使用字母、数字和下划线。");
-                    return;
-                }
-                call(send, problem, () -> s.oathForgot(n), () -> {
-                    second.setDisable(false);
-                    go.setDisable(false);
-                    problem.setText("");
-                    send.setText("已发送到绑定邮箱");
-                    send.setDisable(true);
+            send.setOnAction(event -> {
+                String target = name.getText().strip();
+                if (!recoveryNameValid(target, problem)) return;
+                call(send, problem, () -> s.oathForgot(target), () -> {
+                    problem.setText("若账号已绑定验证邮箱，请在收件箱查看。");
+                    send.setText("重新发邮件");
                 });
             });
-            go.setOnAction(e -> {
-                if (code.getText().strip().length() != 6) {
-                    problem.setText("请输入邮件中的 6 位数字验证码。");
-                    return;
-                }
+            go.setOnAction(event -> {
+                String target = name.getText().strip(), proof = code.getText().strip();
+                if (!recoveryNameValid(target, problem) || !recoveryProofValid(proof, problem)) return;
                 @Nullable String weak = passwordProblem(pw.getText());
                 if (weak != null) {
                     problem.setText(weak);
@@ -244,20 +229,77 @@ final class SaoAccountApp {
                     problem.setText("两次输入的密码不一致。请重新输入。");
                     return;
                 }
-                char[] p = pw.getText().toCharArray();
+                char[] next = pw.getText().toCharArray();
                 pw.clear();
                 again.clear();
-                call(go, problem, () -> s.oathReset(name.getText().strip(), code.getText().strip(), p), () -> {
+                call(go, problem, () -> s.oathReset(target, proof, next), () -> {
+                    code.clear();
                     problem.getStyleClass().setAll("vr-ink");
                     problem.setText("密码已重置，用新密码登录");
-                }, p);
+                }, next);
             });
-            VBox form = form(
-                    key("用户名"), new HBox(8, name, send),
-                    second,
-                    problem, footer(go));
             HBox.setHgrow(name, Priority.ALWAYS);
-            return page(SVG.HELP, "忘记密码", "验证码发到注册时的邮箱", form, link("想起来了，去登录", close));
+            VBox form = form(key("游戏昵称"), new HBox(8, name, send), key("恢复密钥"), code,
+                    key("新密码"), pw, key("再输一次"), again, problem, footer(go));
+            return page(SVG.HELP, "忘记密码", "用绑定邮箱收到的恢复密钥设置新密码", form,
+                    new VBox(8, link("撤销邮箱变更", () -> go(Page.UNDO_EMAIL)), link("想起来了，去登录", close)));
+        }
+
+        /// Restores the previous mailbox using its own recovery message.
+        private Node undoEmail() {
+            TextField name = recoveryName();
+            PasswordField code = password("粘贴恢复密钥或输入六位验证码");
+            TextField email = field("只在重发邮件时填写");
+            Text problem = warn();
+            Button resend = button("重发邮件");
+            Button go = accent("恢复原邮箱");
+            go.setDefaultButton(true);
+            resend.setOnAction(event -> {
+                String target = name.getText().strip(), previous = email.getText().strip();
+                if (!recoveryNameValid(target, problem)) return;
+                if (!EMAIL.matcher(previous).matches()) {
+                    problem.setText("请输入变更前绑定的邮箱。");
+                    return;
+                }
+                call(resend, problem, () -> s.oathResendEmailUndo(target, previous),
+                        () -> problem.setText("若邮箱变更仍可撤销，请在原邮箱查看。"));
+            });
+            go.setOnAction(event -> {
+                String target = name.getText().strip(), proof = code.getText().strip();
+                if (!recoveryNameValid(target, problem) || !recoveryProofValid(proof, problem)) return;
+                call(go, problem, () -> s.oathUndoEmail(target, proof), () -> {
+                    code.clear();
+                    email.clear();
+                    problem.getStyleClass().setAll("vr-ink");
+                    problem.setText("已恢复原邮箱，请重新登录");
+                });
+            });
+            HBox.setHgrow(email, Priority.ALWAYS);
+            VBox form = form(key("游戏昵称"), name, key("恢复密钥"), code, key("原邮箱"),
+                    new HBox(8, email, resend), problem, footer(go));
+            return page(SVG.HELP, "撤销邮箱变更", "使用发送到原邮箱的恢复密钥", form, link("返回忘记密码", () -> go(Page.FORGOT)));
+        }
+
+        /// Uses the last known nickname when available and allows recovery while signed out.
+        private TextField recoveryName() {
+            TextField name = field("游戏里的名字，不是邮箱");
+            @Nullable String remembered = s.rememberedOathName();
+            if (remembered != null) name.setText(remembered);
+            return name;
+        }
+
+        /// Shows a local input error before any request is made.
+        private static boolean recoveryNameValid(String name, Text problem) {
+            if (NAME.matcher(name).matches()) return true;
+            problem.setText("请输入 3–16 位游戏昵称，可使用字母、数字和下划线。");
+            return false;
+        }
+
+        /// Accepts either the copyable recovery key or a short code from an older message.
+        private static boolean recoveryProofValid(String proof, Text problem) {
+            if (SaoRecoveryProof.valid(proof)) return true;
+            problem.setText("请粘贴邮件里的恢复密钥，或输入六位验证码。");
+            return false;
         }
 
         // -------------------------------------------------------------- manage
