@@ -34,18 +34,24 @@ import org.jackhuang.hmcl.auth.offline.OfflineAccount;
 import org.jackhuang.hmcl.auth.offline.Skin;
 import org.jackhuang.hmcl.auth.yggdrasil.*;
 import org.jackhuang.hmcl.setting.DownloadProviders;
-import org.jackhuang.hmcl.task.FileDownloadTask;
 import org.jackhuang.hmcl.task.Schedulers;
 import org.jackhuang.hmcl.ui.FXUtils;
+import org.jackhuang.hmcl.util.DigestUtils;
 import org.jackhuang.hmcl.util.Holder;
 import org.jackhuang.hmcl.util.StringUtils;
+import org.jackhuang.hmcl.util.io.IOUtils;
 import org.jackhuang.hmcl.util.javafx.BindingMapping;
+import org.jetbrains.annotations.Nullable;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,54 +83,44 @@ public final class TexturesLoader {
     }
 
     private static final ThreadPoolExecutor POOL = threadPool("TexturesDownload", true, 2, 10, TimeUnit.SECONDS);
-    private static final Path TEXTURES_DIR = Metadata.HMCL_USER_HOME.resolve("skins");
+    /// Cache names are opaque full-URL digests, independent of path components supplied by the provider.
+    private static final Path TEXTURES_DIR = Metadata.HMCL_USER_HOME.resolve("skins").resolve("public-http");
 
-    private static Path getTexturePath(Texture texture) {
-        String url = texture.url();
-        int slash = url.lastIndexOf('/');
-        int dot = url.lastIndexOf('.');
-        if (dot < slash) {
-            dot = url.length();
-        }
-        String hash = url.substring(slash + 1, dot);
-        String prefix = hash.length() > 2 ? hash.substring(0, 2) : "xx";
-        return TEXTURES_DIR.resolve(prefix).resolve(hash);
-    }
-
+    /// Loads a validated cached or newly downloaded profile texture.
     public static LoadedTexture loadTexture(Texture texture) throws Throwable {
-        if (StringUtils.isBlank(texture.url())) {
-            throw new IOException("Texture url is empty");
-        }
+        @Nullable String url = texture.url();
+        if (StringUtils.isBlank(url)) throw new IOException("Texture URL is empty");
+        ProfileTextureHttp.checkedUri(url);
+        String hash = DigestUtils.digestToString("SHA-256", url.getBytes(StandardCharsets.UTF_8));
+        Path file = TEXTURES_DIR.resolve(hash.substring(0, 2)).resolve(hash);
 
-        Path file = getTexturePath(texture);
-        if (!Files.isRegularFile(file)) {
-            // download it
+        Image image;
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                image = decodeTexture(IOUtils.readFully(input, ProfileTextureHttp.MAX_TEXTURE_BYTES));
+            }
+        } else {
+            byte[] bytes = ProfileTextureHttp.download(DownloadProviders.getDownloadProvider().getDownloadCandidates(url));
+            image = decodeTexture(bytes);
+            Files.createDirectories(file.getParent());
+            Path temporary = Files.createTempFile(file.getParent(), ".skin-", ".part");
             try {
-                new FileDownloadTask(DownloadProviders.getDownloadProvider().getDownloadCandidates(texture.url()), file).run();
-                LOG.info("Texture downloaded: " + texture.url());
-            } catch (Exception e) {
-                if (Files.isRegularFile(file)) {
-                    // concurrency conflict?
-                    LOG.warning("Failed to download texture " + texture.url() + ", but the file is available", e);
-                } else {
-                    throw new IOException("Failed to download texture " + texture.url());
-                }
+                Files.write(temporary, bytes);
+                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temporary);
             }
         }
 
-        Image img;
-        try (InputStream in = Files.newInputStream(file)) {
-            img = new Image(in);
-        }
+        @Nullable Map<String, String> metadata = texture.metadata();
+        return new LoadedTexture(image, metadata == null ? emptyMap() : metadata);
+    }
 
-        if (img.isError())
-            throw img.getException();
-
-        Map<String, String> metadata = texture.metadata();
-        if (metadata == null) {
-            metadata = emptyMap();
-        }
-        return new LoadedTexture(img, metadata);
+    /// Decodes an image only after the file or response has passed its byte limit.
+    private static Image decodeTexture(byte[] bytes) throws Throwable {
+        Image image = new Image(new ByteArrayInputStream(bytes));
+        if (image.isError()) throw image.getException();
+        return image;
     }
     // ====
 

@@ -18,7 +18,9 @@
 package org.jackhuang.hmcl.util.tree;
 
 import kala.compress.archivers.ArchiveEntry;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
 import org.jackhuang.hmcl.util.io.CompressingUtils;
+import org.jackhuang.hmcl.util.io.IOUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.UnmodifiableView;
@@ -177,7 +179,7 @@ public abstract class ArchiveFileTree<R, E extends ArchiveEntry> implements Clos
     }
 
     public BufferedReader getBufferedReader(@NotNull E entry) throws IOException {
-        return new BufferedReader(new InputStreamReader(getInputStream(entry), StandardCharsets.UTF_8));
+        return new BufferedReader(new StringReader(readTextEntry(entry)));
     }
 
     public @NotNull BufferedReader getBufferedReader(String entryPath) throws IOException {
@@ -187,10 +189,11 @@ public abstract class ArchiveFileTree<R, E extends ArchiveEntry> implements Clos
         return getBufferedReader(entry);
     }
 
+    /// Reads a single archive entry within the in-memory metadata budget.
     public byte[] readBinaryEntry(@NotNull E entry) throws IOException {
-        try (InputStream input = getInputStream(entry)) {
-            return input.readAllBytes();
-        }
+        if (entry.getSize() < 0 || entry.getSize() > ArchiveLimits.METADATA_BYTES)
+            throw new IOException("Archive metadata exceeds its byte limit");
+        return IOUtils.readFully(getInputStream(entry), ArchiveLimits.METADATA_BYTES);
     }
 
     public String readTextEntry(@NotNull String entryPath) throws IOException {
@@ -218,9 +221,16 @@ public abstract class ArchiveFileTree<R, E extends ArchiveEntry> implements Clos
         extractTo(entry, targetFile);
     }
 
+    /// Streams a size-checked member through a sibling file before replacing the target.
     public void extractTo(@NotNull E entry, @NotNull Path targetFile) throws IOException {
-        try (InputStream input = getInputStream(entry)) {
-            Files.copy(input, targetFile, StandardCopyOption.REPLACE_EXISTING);
+        Path temporary = Files.createTempFile(targetFile.toAbsolutePath().getParent(), ".extract-", ".part");
+        try {
+            try (InputStream input = getInputStream(entry); OutputStream output = Files.newOutputStream(temporary)) {
+                ArchiveLimits.copyEntry(input, output, ArchiveLimits.entrySize(entry.getSize(), -1, ArchiveLimits.EXPANDED_BYTES));
+            }
+            Files.move(temporary, targetFile, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
         try {
             copyAttributes(entry, targetFile);

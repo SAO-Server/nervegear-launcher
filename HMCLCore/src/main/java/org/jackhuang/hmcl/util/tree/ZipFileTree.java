@@ -19,6 +19,8 @@ package org.jackhuang.hmcl.util.tree;
 
 import kala.compress.archivers.zip.ZipArchiveEntry;
 import kala.compress.archivers.zip.ZipArchiveReader;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
+import org.jackhuang.hmcl.util.io.IOUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -115,9 +117,11 @@ public final class ZipFileTree extends ArchiveFileTree<ZipArchiveReader, ZipArch
         return super.getEntry(entryPath);
     }
 
+    /// Opens a ZIP member whose actual expanded bytes must match its checked size.
     @Override
     public InputStream getInputStream(ZipArchiveEntry entry) throws IOException {
-        return getReader().getInputStream(entry);
+        long size = ArchiveLimits.entrySize(entry.getSize(), entry.getCompressedSize(), ArchiveLimits.EXPANDED_BYTES);
+        return ArchiveLimits.checkedEntry(getReader().getInputStream(entry), size);
     }
 
     @Override
@@ -125,9 +129,10 @@ public final class ZipFileTree extends ArchiveFileTree<ZipArchiveReader, ZipArch
         return entry.isUnixSymlink();
     }
 
+    /// Reads the bounded archive-encoded path of a ZIP symlink.
     @Override
     public String getLink(ZipArchiveEntry entry) throws IOException {
-        return getReader().getUnixSymlink(entry);
+        return new String(IOUtils.readFully(getInputStream(entry), 8192), getReader().getEncoding());
     }
 
     @Override

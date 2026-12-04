@@ -51,7 +51,7 @@ public final class SaoReleaseTool {
                 byte @Unmodifiable [] document = SaoReleaseState.bounded(file, SaoReleaseSignatures.MAX_NEWS_BYTES);
                 byte @Unmodifiable [] signature = SaoReleaseState.bounded(signature(file), SaoReleaseSignatures.MAX_SIGNATURE_BYTES);
                 trust.verify(document, signature);
-                output.println(summary(document)); return 0;
+                output.println(summary(file, document)); return 0;
             }
             if ((args.length != 4 && args.length != 5) || !args[0].equals("--sign-release") || !args[2].equals("--key")
                     || args.length == 5 && !args[4].equals("--force"))
@@ -60,7 +60,7 @@ public final class SaoReleaseTool {
             boolean force = args.length == 5;
             if (!force && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Release signature already exists");
             byte @Unmodifiable [] document = SaoReleaseState.bounded(file, SaoReleaseSignatures.MAX_NEWS_BYTES);
-            long sequence = sequence(document);
+            long sequence = sequence(file, document);
             // Read the PKCS#8 PEM once, only after arguments, schema and overwrite checks have succeeded.
             byte[] pemBytes = SaoReleaseState.bounded(Path.of(args[3]), 16384);
             byte[] privateBytes;
@@ -81,18 +81,18 @@ public final class SaoReleaseTool {
             byte @Unmodifiable [] savedDocument = SaoReleaseState.bounded(file, SaoReleaseSignatures.MAX_NEWS_BYTES);
             byte @Unmodifiable [] savedSignature = SaoReleaseState.bounded(target, SaoReleaseSignatures.MAX_SIGNATURE_BYTES);
             trust.verify(savedDocument, savedSignature);
-            if (!Arrays.equals(document, savedDocument) || sequence(savedDocument) != sequence)
+            if (!Arrays.equals(document, savedDocument) || sequence(file, savedDocument) != sequence)
                 throw new IOException("Release document changed during signing");
-            output.println(summary(savedDocument)); return 0;
+            output.println(summary(file, savedDocument)); return 0;
         } catch (IOException | GeneralSecurityException | RuntimeException failure) {
             output.println("FAIL sequence=unknown"); return 1;
         }
     }
 
     /// Summarizes authenticated policy settings on one line; news has no production-target authority.
-    private static String summary(byte @Unmodifiable [] bytes) throws IOException {
+    private static String summary(Path path, byte @Unmodifiable [] bytes) throws IOException {
         String document = SaoReleaseSignatures.utf8(bytes);
-        if (SaoReleaseSignatures.object(document).has("news"))
+        if (isNews(path, document))
             return "OK sequence=" + SaoReleaseSignatures.news(document).sequence() + " maintenance=n/a server=n/a accountApi=n/a";
         SaoData.VersionMetadata metadata = SaoUpdates.parse(document);
         return "OK sequence=" + metadata.sequence() + " maintenance=" + (metadata.maintenance() == null ? "off" : "on")
@@ -104,10 +104,17 @@ public final class SaoReleaseTool {
     private static Path signature(Path document) { return document.resolveSibling(document.getFileName() + ".sig"); }
 
     /// Validates either supported release schema, without accepting an arbitrary signed JSON document.
-    private static long sequence(byte @Unmodifiable [] bytes) throws IOException {
+    private static long sequence(Path path, byte @Unmodifiable [] bytes) throws IOException {
         String document = SaoReleaseSignatures.utf8(bytes);
-        return SaoReleaseSignatures.object(document).has("news")
-                ? SaoReleaseSignatures.news(document).sequence() : SaoUpdates.parse(document).sequence();
+        return isNews(path, document) ? SaoReleaseSignatures.newsForSigning(document).sequence() : SaoUpdates.parse(document).sequence();
+    }
+
+    /// Recognizes the standard publication filenames as explicit purpose, while retaining custom local filenames.
+    private static boolean isNews(Path path, String document) throws IOException {
+        String filename = path.getFileName().toString();
+        if ("news.json".equalsIgnoreCase(filename)) return true;
+        if ("version.json".equalsIgnoreCase(filename)) return false;
+        return SaoReleaseSignatures.object(document).has("news");
     }
 
     /// Flushes a sibling temporary signature before moving it into place; absent --force never replaces an existing path.

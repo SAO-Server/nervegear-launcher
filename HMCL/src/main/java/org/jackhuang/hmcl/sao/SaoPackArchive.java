@@ -19,6 +19,7 @@
 package org.jackhuang.hmcl.sao;
 
 import com.google.gson.*;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
@@ -53,6 +54,7 @@ public record SaoPackArchive(Path zip, SaoPackManifest manifest) {
 
     /// Explicit inventories are validated against their payload when the input is a local import.
     private static SaoPackArchive open(Path zip, boolean verifyPayload) throws IOException {
+        ArchiveLimits.checkZip(zip);
         try (ZipFile archive = new ZipFile(zip.toFile(), StandardCharsets.UTF_8)) {
             if (archive.size() > MAX_ENTRIES) throw new IOException("Pack contains too many archive members");
             @Nullable ZipEntry explicit = archive.getEntry(SaoPackManifest.NAME);
