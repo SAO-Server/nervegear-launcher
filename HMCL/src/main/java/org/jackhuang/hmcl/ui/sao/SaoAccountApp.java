@@ -211,6 +211,7 @@ final class SaoAccountApp {
             go.setDefaultButton(true);
             VBox second = new VBox(6, key("验证码"), code, key("新密码"), pw, key("再输一次"), again);
             second.setDisable(true);
+            go.setDisable(true);
             send.setOnAction(e -> {
                 String n = name.getText().strip();
                 if (n.contains("@")) {
@@ -223,12 +224,12 @@ final class SaoAccountApp {
                 }
                 call(send, problem, () -> s.oathForgot(n), () -> {
                     second.setDisable(false);
+                    go.setDisable(false);
                     problem.setText("");
                     send.setText("已发送到绑定邮箱");
                     send.setDisable(true);
                 });
             });
-            go.disableProperty().bind(second.disabledProperty());
             go.setOnAction(e -> {
                 if (code.getText().strip().length() != 6) {
                     problem.setText("请输入邮件中的 6 位数字验证码。");
