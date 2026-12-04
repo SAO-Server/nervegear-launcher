@@ -619,8 +619,18 @@ public interface SaoLauncherService {
         return unsupported();
     }
 
-    /// Resets the password with the mailed code (`POST /sao/reset`); the character keeps its ID and progress.
+    /// Resets the password with the mailed recovery key or six-digit code. The character keeps its ID and progress.
     default CompletableFuture<Void> oathReset(String name, String code, char[] password) {
+        return unsupported();
+    }
+
+    /// Restores the previous mailbox with the key or code sent to that address.
+    default CompletableFuture<Void> oathUndoEmail(String name, String code) {
+        return unsupported();
+    }
+
+    /// Requests another copy of the current undo message for the previous mailbox.
+    default CompletableFuture<Void> oathResendEmailUndo(String name, String email) {
         return unsupported();
     }
 

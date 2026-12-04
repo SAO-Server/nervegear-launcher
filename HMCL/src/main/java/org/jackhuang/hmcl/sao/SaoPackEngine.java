@@ -736,6 +736,12 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     @Override public CompletableFuture<Void> oathReset(String name, String code, char[] password) { return oath.reset(name, code, password); }
 
     /// {@inheritDoc}
+    @Override public CompletableFuture<Void> oathUndoEmail(String name, String code) { return oath.undoEmail(name, code); }
+
+    /// {@inheritDoc}
+    @Override public CompletableFuture<Void> oathResendEmailUndo(String name, String email) { return oath.resendEmailUndo(name, email); }
+
+    /// {@inheritDoc}
     @Override public CompletableFuture<Void> oathChangeEmail(String email, char[] password) { return oath.changeEmail(email, password); }
 
     /// {@inheritDoc}
