@@ -237,7 +237,7 @@ final class SaoAccountClient {
             if (!contentType.isEmpty()) builder.header("Content-Type", contentType);
             if (bearer != null) builder.header("Authorization", "Bearer " + bearer);
             builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
-            var response = SaoArgusHttp.INSTANCE.send(builder.build(), body);
+            var response = SaoArgusHttp.INSTANCE.sendAccount(builder.build(), body, started, MAX_RESPONSE);
             int status = response.statusCode();
             byte[] bytes;
             try (InputStream input = response.body()) {
@@ -254,6 +254,7 @@ final class SaoAccountClient {
             }
             return bytes;
         } catch (SaoAccountException failure) { throw failure; }
+        catch (SaoHttpBody.TooLarge failure) { throw invalidResponse(); }
         catch (InterruptedException failure) { Thread.currentThread().interrupt(); throw new SaoAccountException("账号操作已取消。", "cancelled"); }
         catch (IOException | RuntimeException failure) {
             String kind = networkFailureKind(failure);
