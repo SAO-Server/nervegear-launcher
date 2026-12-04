@@ -26,9 +26,9 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
-/// Installs persistent protected owner-only Windows DACLs on the launcher's own ticket path.
+/// Installs persistent protected owner-only Windows DACLs on launcher-owned credential paths.
 @NotNullByDefault
-final class SaoWindowsPrivatePaths {
+public final class SaoWindowsPrivatePaths {
     /// DACL_SECURITY_INFORMATION plus PROTECTED_DACL_SECURITY_INFORMATION disables inherited grants.
     static final int PROTECTED_DACL = 0x80000004;
     /// BUILTIN\Administrators, the owner of folders created by an elevated process.
@@ -69,7 +69,7 @@ final class SaoWindowsPrivatePaths {
     }
 
     /// Replaces the entire DACL and marks it protected, failing closed on foreign ownership or native errors.
-    static void protect(Path path,boolean directory) throws IOException {
+    public static void protect(Path path,boolean directory) throws IOException {
         try {
             protectNative(path, directory);
         } catch (IOException failure) {

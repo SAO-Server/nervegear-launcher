@@ -312,6 +312,29 @@ class SaoReleaseSignaturesTest {
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> { while (engine.state().get() == SaoPackState.CHECKING) Thread.sleep(5); });
     }
 
+    /// The signer and both consumers reject cross-purpose root fields while old and extended documents remain usable.
+    @Test void releaseDocumentPurposesStaySeparate() throws Exception {
+        String extension = news(4, "Current").replace("\"title\":", "\"badge\":true,\"title\":");
+        assertEquals(4, SaoReleaseSignatures.news(extension).sequence());
+        assertEquals(4, SaoReleaseSignatures.newsForSigning(extension).sequence());
+        assertThrows(IOException.class, () -> SaoReleaseSignatures.news(version(4)));
+        assertThrows(IOException.class, () -> SaoUpdates.parse(news(4, "Current")));
+        assertThrows(IOException.class, () -> SaoReleaseSignatures.news(news(4, "Current")
+                .replace("\"news\":", "\"launcher\":{},\"news\":")));
+        assertThrows(IOException.class, () -> SaoUpdates.parse(version(4).replace("\"pack\":", "\"news\":[],\"pack\":")));
+        String futureNews = extension.replace("\"news\":", "\"displayMode\":1,\"news\":");
+        assertEquals(4, SaoReleaseSignatures.news(futureNews).sequence());
+        assertThrows(IOException.class, () -> SaoReleaseSignatures.newsForSigning(futureNews));
+        Path namedNews = temporary.resolve("news.json");
+        Path testKey = temporary.resolve("test-signing.pem");
+        Files.writeString(namedNews, version(4));
+        writeKey(testKey, SaoReleaseTestSupport.KEY);
+        var output = new PrintStream(OutputStream.nullOutputStream());
+        assertEquals(1, SaoReleaseTool.run(new String[]{"--sign-release", namedNews.toString(), "--key", testKey.toString()},
+                output, SaoReleaseTestSupport.TRUST));
+        assertFalse(Files.exists(namedNews.resolveSibling("news.json.sig")));
+    }
+
     /// CLI signs exact bytes once, refuses overwrite, supports force and never writes a signature from an unknown key.
     @Test void cliSignsVerifiesAndRefusesUnknownOrOverwrittenSignatures() throws Exception {
         Path document = temporary.resolve("version.json"), key = temporary.resolve("throwaway.pem"), unknown = temporary.resolve("unknown.pem");

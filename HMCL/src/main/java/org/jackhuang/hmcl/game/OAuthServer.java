@@ -27,8 +27,11 @@ import org.jackhuang.hmcl.util.StringUtils;
 import org.jackhuang.hmcl.util.io.IOUtils;
 import org.jackhuang.hmcl.util.io.JarUtils;
 import org.jackhuang.hmcl.util.io.NetworkUtils;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HashMap;
@@ -37,7 +40,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
-import static org.jackhuang.hmcl.util.Lang.mapOf;
 import static org.jackhuang.hmcl.util.Lang.thread;
 import static org.jackhuang.hmcl.util.i18n.I18n.i18n;
 import static org.jackhuang.hmcl.util.logging.Logger.LOG;
@@ -51,9 +53,11 @@ public final class OAuthServer extends NanoHTTPD implements OAuth.Session {
 
     public static String lastlyOpenedURL;
 
-    private String idToken;
+    /// An optional token supplied by the accepted provider callback.
+    private @Nullable String idToken;
 
-    private OAuthServer(int port) {
+    /// Constructs a listener with a fresh state and PKCE verifier.
+    OAuthServer(int port) {
         super("localhost", port);
 
         this.port = port;
@@ -98,7 +102,7 @@ public final class OAuthServer extends NanoHTTPD implements OAuth.Session {
     }
 
     @Override
-    public String getIdToken() {
+    public @Nullable String getIdToken() {
         return idToken;
     }
 
@@ -110,44 +114,19 @@ public final class OAuthServer extends NanoHTTPD implements OAuth.Session {
         }
 
         if (session.getMethod() == Method.POST) {
-            Map<String, String> files = new HashMap<>();
             try {
-                session.parseBody(files);
-            } catch (IOException e) {
-                LOG.warning("Failed to read post data", e);
-                return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_HTML, "");
-            } catch (ResponseException re) {
-                return newFixedLengthResponse(re.getStatus(), MIME_PLAINTEXT, re.getMessage());
+                session.parseBody(new HashMap<>());
+            } catch (IOException | ResponseException failure) {
+                return invalidCallback();
             }
-        } else if (session.getMethod() == Method.GET) {
-            // do nothing
-        } else {
+        } else if (session.getMethod() != Method.GET) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_HTML, "");
         }
-        String parameters = session.getQueryParameterString();
 
-        Map<String, String> query = mapOf(NetworkUtils.parseQuery(parameters));
-
-        String code = query.get("code");
-        if (code != null) {
-            if (this.state.equals(query.get("state"))) {
-                idToken = query.get("id_token");
-                future.complete(code);
-            } else if (query.containsKey("state")) {
-                LOG.warning("Failed to authenticate: invalid state in parameters");
-                future.completeExceptionally(new AuthenticationException("Failed to authenticate: invalid state"));
-            } else {
-                LOG.warning("Failed to authenticate: missing state in parameters");
-                future.completeExceptionally(new AuthenticationException("Failed to authenticate: missing state"));
-            }
-        } else if ("invalid_request".equals(query.get("error"))
-                && query.getOrDefault("error_description", "").contains("redirect_uri")
-                && this.state.equals(query.get("state"))) {
-            future.completeExceptionally(new AuthenticationException("invalid_request redirect_uri"));
-        } else {
-            LOG.warning("Failed to authenticate: missing authorization code in parameters");
-            future.completeExceptionally(new AuthenticationException("Failed to authenticate: missing authorization code"));
-        }
+        @Nullable CallbackResult result = submitCallback(session.getQueryParameterString());
+        if (result == null) return invalidCallback();
+        if (result == CallbackResult.PROVIDER_ERROR)
+            return newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "Authorization was not completed. You may close this page.");
 
         String html;
         try {
@@ -172,10 +151,60 @@ public final class OAuthServer extends NanoHTTPD implements OAuth.Session {
         return newFixedLengthResponse(Response.Status.OK, "text/html; charset=UTF-8", html);
     }
 
+    /// Identifies the authenticated callbacks that can complete the session.
+    enum CallbackResult {
+        /// A provider code is ready to be redeemed.
+        CODE,
+        /// The authenticated provider reported a failure or user cancellation.
+        PROVIDER_ERROR
+    }
+
+    /// Checks a single decoded response and publishes only an authentic, well-formed completion.
+    @Nullable CallbackResult submitCallback(@Nullable String parameters) {
+        Map<String, @Nullable String> query = new HashMap<>();
+        try {
+            for (var parameter : NetworkUtils.parseQuery(parameters)) {
+                if (query.containsKey(parameter.key())) return null;
+                query.put(parameter.key(), parameter.value());
+            }
+        } catch (IllegalArgumentException failure) {
+            return null;
+        }
+        @Nullable String callbackState = query.get("state");
+        if (callbackState == null || !MessageDigest.isEqual(state.getBytes(StandardCharsets.UTF_8),
+                callbackState.getBytes(StandardCharsets.UTF_8))) return null;
+
+        @Nullable String code = query.get("code");
+        @Nullable String error = query.get("error");
+        if (StringUtils.isNotBlank(code) == StringUtils.isNotBlank(error)) return null;
+
+        synchronized (future) {
+            if (future.isDone()) return null;
+            if (StringUtils.isNotBlank(error)) {
+                @Nullable String description = query.get("error_description");
+                String marker = "invalid_request".equals(error) && description != null && description.contains("redirect_uri")
+                        ? "invalid_request redirect_uri" : "Microsoft authorization was not completed";
+                future.completeExceptionally(new AuthenticationException(marker));
+                return CallbackResult.PROVIDER_ERROR;
+            }
+            if (code == null) return null;
+            idToken = query.get("id_token");
+            future.complete(code);
+        }
+        return CallbackResult.CODE;
+    }
+
+    /// Rejects a malformed or unrelated browser request without completing the login.
+    private static Response invalidCallback() {
+        return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid authorization response");
+    }
+
+    /// Cancels a pending login and releases the loopback listener.
     @Override
     public void close() {
-        if (!future.isDone())
-            future.completeExceptionally(new AuthenticationException("OAuth server is closing"));
+        synchronized (future) {
+            if (!future.isDone()) future.completeExceptionally(new AuthenticationException("OAuth server is closing"));
+        }
         stop();
     }
 

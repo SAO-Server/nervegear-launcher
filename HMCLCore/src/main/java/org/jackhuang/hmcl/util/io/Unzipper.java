@@ -21,9 +21,12 @@ import kala.compress.archivers.zip.ZipArchiveEntry;
 import kala.compress.archivers.zip.ZipArchiveReader;
 import org.jackhuang.hmcl.util.StringUtils;
 import org.jackhuang.hmcl.util.platform.OperatingSystem;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.*;
 
 public final class Unzipper {
@@ -31,7 +34,8 @@ public final class Unzipper {
     private boolean replaceExistentFile = false;
     private boolean terminateIfSubDirectoryNotExists = false;
     private String subDirectory = "/";
-    private EntryFilter filter;
+    /// Optional selection callback.
+    private @Nullable EntryFilter filter;
 
     /// Decompress the given zip file to a directory.
     ///
@@ -79,11 +83,12 @@ public final class Unzipper {
         Path destDir = this.dest.toAbsolutePath().normalize();
         Files.createDirectories(destDir);
 
-        CopyOption[] copyOptions = replaceExistentFile
+        CopyOption @Unmodifiable [] copyOptions = replaceExistentFile
                 ? new CopyOption[]{StandardCopyOption.REPLACE_EXISTING}
                 : new CopyOption[]{};
 
         long entryCount = 0L;
+        long diskBudget = ArchiveLimits.availableDisk(destDir);
         try (ZipArchiveReader reader = CompressingUtils.openZipFile(zipFile)) {
             String pathPrefix = StringUtils.addSuffix(subDirectory, "/");
 
@@ -110,7 +115,9 @@ public final class Unzipper {
                 } else {
                     Files.createDirectories(destFile.getParent());
                     if (entry.isUnixSymlink()) {
-                        String linkTarget = reader.getUnixSymlink(entry);
+                        long linkSize = ArchiveLimits.entrySize(entry.getSize(), entry.getCompressedSize(), 8192);
+                        String linkTarget = new String(IOUtils.readFully(
+                                ArchiveLimits.checkedEntry(reader.getInputStream(entry), linkSize), 8192), reader.getEncoding());
                         if (replaceExistentFile)
                             Files.deleteIfExists(destFile);
 
@@ -130,15 +137,9 @@ public final class Unzipper {
                         } catch (FileAlreadyExistsException ignored) {
                         }
                     } else {
-                        try (InputStream input = reader.getInputStream(entry)) {
-                            Files.copy(input, destFile, copyOptions);
-                        } catch (FileAlreadyExistsException e) {
-                            if (replaceExistentFile)
-                                throw e;
-                        }
-
-                        if (entry.getUnixMode() != 0 && OperatingSystem.CURRENT_OS != OperatingSystem.WINDOWS) {
-                            Files.setPosixFilePermissions(destFile, FileUtils.parsePosixFilePermission(entry.getUnixMode()));
+                        if (replaceExistentFile || !Files.exists(destFile, LinkOption.NOFOLLOW_LINKS)) {
+                            long size = ArchiveLimits.entrySize(entry.getSize(), entry.getCompressedSize(), diskBudget);
+                            if (extractFile(reader, entry, destFile, size, copyOptions)) diskBudget -= size;
                         }
                     }
                 }
@@ -147,6 +148,27 @@ public final class Unzipper {
             if (entryCount == 0 && !"/".equals(subDirectory) && !terminateIfSubDirectoryNotExists) {
                 throw new NoSuchFileException("Subdirectory " + subDirectory + " does not exist in the zip file.");
             }
+        }
+    }
+
+    /// Stages one checked file and leaves the previous destination intact on a failed copy.
+    private boolean extractFile(ZipArchiveReader reader, ZipArchiveEntry entry, Path target, long size,
+                                CopyOption @Unmodifiable [] copyOptions) throws IOException {
+        Path temporary = Files.createTempFile(target.getParent(), ".unzip-", ".part");
+        try {
+            try (InputStream input = reader.getInputStream(entry); OutputStream output = Files.newOutputStream(temporary)) {
+                ArchiveLimits.copyEntry(input, output, size);
+            }
+            if (entry.getUnixMode() != 0 && OperatingSystem.CURRENT_OS != OperatingSystem.WINDOWS) {
+                Files.setPosixFilePermissions(temporary, FileUtils.parsePosixFilePermission(entry.getUnixMode()));
+            }
+            Files.move(temporary, target, copyOptions);
+            return true;
+        } catch (FileAlreadyExistsException failure) {
+            if (replaceExistentFile) throw failure;
+            return false;
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 

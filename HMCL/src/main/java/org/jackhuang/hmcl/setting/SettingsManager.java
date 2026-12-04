@@ -203,7 +203,7 @@ public final class SettingsManager {
             "game account private data",
             AccountPrivateData.class,
             AccountPrivateData.CURRENT_SCHEMA,
-            AccountPrivateData::new);
+            AccountPrivateData::new, PrivateAccountFile.SYSTEM);
 
     /// The shared account private data file helper.
     private static final JsonSettingFile<AccountPrivateData> USER_GAME_ACCOUNT_PRIVATE_DATA_FILE = new JsonSettingFile<>(
@@ -211,7 +211,7 @@ public final class SettingsManager {
             "user game account private data",
             AccountPrivateData.class,
             AccountPrivateData.CURRENT_SCHEMA,
-            AccountPrivateData::new);
+            AccountPrivateData::new, PrivateAccountFile.SYSTEM);
 
     /// The detached launcher state file helper.
     private static final JsonSettingFile<LauncherState> STATE_FILE = new JsonSettingFile<>(

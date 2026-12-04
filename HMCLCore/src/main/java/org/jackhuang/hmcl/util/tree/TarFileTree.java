@@ -19,6 +19,7 @@ package org.jackhuang.hmcl.util.tree;
 
 import kala.compress.archivers.tar.TarArchiveEntry;
 import kala.compress.archivers.tar.TarArchiveReader;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -34,6 +35,7 @@ import java.util.zip.GZIPInputStream;
  */
 public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArchiveEntry> {
 
+    /// Opens TAR or a TAR.GZ that expands within the archive byte budget.
     public static TarFileTree open(Path file) throws IOException {
         String fileName = file.getFileName().toString();
 
@@ -43,7 +45,8 @@ public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArch
             try (GZIPInputStream input = new GZIPInputStream(Files.newInputStream(file));
                  OutputStream output = Files.newOutputStream(tempFile, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE)
             ) {
-                input.transferTo(output);
+                ArchiveLimits.copy(input, output, ArchiveLimits.compressedTarBudget(file, tempFile));
+                ArchiveLimits.checkTar(tempFile);
                 tarFile = new TarArchiveReader(tempFile);
             } catch (Throwable e) {
                 try {
@@ -56,6 +59,7 @@ public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArch
 
             return new TarFileTree(tarFile, tempFile);
         } else {
+            ArchiveLimits.checkTar(file);
             return new TarFileTree(new TarArchiveReader(file), null);
         }
     }
@@ -105,9 +109,11 @@ public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArch
         );
     }
 
+    /// Opens a TAR member through a length-checked stream.
     @Override
     public InputStream getInputStream(TarArchiveEntry entry) throws IOException {
-        return reader.getInputStream(entry);
+        long size = ArchiveLimits.entrySize(entry.getSize(), -1, ArchiveLimits.EXPANDED_BYTES);
+        return ArchiveLimits.checkedEntry(reader.getInputStream(entry), size);
     }
 
     @Override

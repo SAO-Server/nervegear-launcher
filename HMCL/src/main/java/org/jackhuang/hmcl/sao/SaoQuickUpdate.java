@@ -21,6 +21,7 @@ package org.jackhuang.hmcl.sao;
 import com.google.gson.*;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -137,6 +138,7 @@ public record SaoQuickUpdate(String from, String to, SaoPackManifest before, Sao
 
     /// Opens only bounded metadata, rejecting duplicate keys, foreign fields and duplicate ZIP members.
     public static SaoQuickUpdate open(Path zip) throws IOException {
+        ArchiveLimits.checkZip(zip);
         try (ZipFile archive = new ZipFile(zip.toFile(), StandardCharsets.UTF_8)) {
             Set<String> names = new HashSet<>();
             Enumeration<? extends ZipEntry> entries = archive.entries();
