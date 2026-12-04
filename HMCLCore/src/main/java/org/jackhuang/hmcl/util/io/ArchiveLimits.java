@@ -52,6 +52,9 @@ public final class ArchiveLimits {
     /// Maximum number of central directory entries.
     public static final int ENTRY_COUNT = 150_000;
 
+    /// Bounds the number of directory nodes an archive may need even when all paths have different parents.
+    public static final int PATH_COMPONENT_COUNT = 500_000;
+
     /// Minimum expansion at which a highly compressed member is rejected.
     private static final long RATIO_THRESHOLD = 64L * 1024 * 1024;
 
@@ -114,6 +117,7 @@ public final class ArchiveLimits {
         byte[] header = new byte[46];
         ByteBuffer fields = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         long remaining = directorySize;
+        int remainingComponents = PATH_COMPONENT_COUNT;
         for (long count = 0; count < entries; count++) {
             if (remaining < header.length || central.readNBytes(header, 0, header.length) != header.length
                     || fields.getInt(0) != 0x02014b50)
@@ -122,10 +126,11 @@ public final class ArchiveLimits {
             int variable = name + unsignedShort(fields, 30) + unsignedShort(fields, 32);
             remaining -= header.length + variable;
             if (name < 1 || name > 4096 || remaining < 0) throw new ZipException("ZIP entry exceeds its metadata limit");
-            int separators = 0;
+            int components = 1;
             for (int i = 0; i < name; i++) {
-                if (central.read() == '/' && ++separators > 64) throw new ZipException("ZIP entry path is too deep");
+                if (central.read() == '/') components++;
             }
+            remainingComponents = remainingPathComponents(components, remainingComponents);
             central.skipNBytes(variable - name);
         }
         if (remaining != 0) {
@@ -144,6 +149,7 @@ public final class ArchiveLimits {
             byte[] header = new byte[512];
             ByteBuffer buffer = ByteBuffer.wrap(header);
             int entries = 0;
+            int extensions = 0;
             long metadata = 0;
             long position = 0;
             while (position < length) {
@@ -171,12 +177,31 @@ public final class ArchiveLimits {
                 int type = header[156];
                 if (type == 'L' || type == 'K' || type == 'x' || type == 'X' || type == 'g') {
                     metadata += size;
-                    if (size > 65536 || metadata > CENTRAL_BYTES) throw new IOException("TAR metadata exceeds its size limit");
+                    if (++extensions > 8 || size > 65536 || metadata > CENTRAL_BYTES)
+                        throw new IOException("TAR metadata exceeds its size limit");
+                } else {
+                    extensions = 0;
                 }
                 position += header.length + ((size + 511) & ~511L);
                 if (position > length) throw new IOException("Truncated TAR payload");
             }
         }
+    }
+
+    /// Charges a decoded path against the same component limit used for the ZIP central directory.
+    public static int remainingPathComponents(String path, int remaining) throws IOException {
+        if (path.length() > 4096) throw new IOException("Archive entry path exceeds its length limit");
+        int components = 1;
+        for (int i = 0; i < path.length(); i++) {
+            if (path.charAt(i) == '/') components++;
+        }
+        return remainingPathComponents(components, remaining);
+    }
+
+    /// Checks both individual path depth and total path components.
+    private static int remainingPathComponents(int components, int remaining) throws ZipException {
+        if (components > 65 || components > remaining) throw new ZipException("Archive path count exceeds its resource limit");
+        return remaining - components;
     }
 
     /// Sets an expansion budget without consuming the last 64 MiB of a temporary or destination volume.

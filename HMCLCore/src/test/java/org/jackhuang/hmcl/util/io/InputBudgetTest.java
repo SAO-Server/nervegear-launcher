@@ -102,6 +102,14 @@ class InputBudgetTest {
         }
     }
 
+    /// Multiple accepted paths collectively consume the remaining tree budget.
+    @Test void accountsForPathComponentsAcrossEntries() throws Exception {
+        int remaining = ArchiveLimits.remainingPathComponents("maps/a/region.dat", 5);
+        assertEquals(2, remaining);
+        assertThrows(IOException.class, () -> ArchiveLimits.remainingPathComponents("maps/b/region.dat", remaining));
+        assertEquals(0, ArchiveLimits.remainingPathComponents("maps/icon.png", remaining));
+    }
+
     /// Expanded bytes beyond the checked size cannot be streamed to the destination.
     @Test void enforcesCheckedEntryBoundary() throws Exception {
         var output = new ByteArrayOutputStream();
