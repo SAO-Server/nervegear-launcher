@@ -304,7 +304,7 @@ class SaoDownloadButtonTest {
         try (SaoPackEngine engine = new SaoPackEngine(root2, plan, helper, () -> { }, () -> events.add("quit"))) {
             engine.setGameSteps(new FakeSteps());
             await(() -> "0.9".equals(engine.installedVersion().get()));
-            assertEquals(SaoReadiness.Kind.DOWNLOAD, engine.readiness().get().kind());
+            assertEquals(SaoReadiness.Kind.IMPORT, engine.readiness().get().kind());
             assertTrue(engine.computeReadiness(true).ready(), "complete installation remains playable offline without its source");
             engine.uninstall(false);
             await(() -> events.contains("quit"));

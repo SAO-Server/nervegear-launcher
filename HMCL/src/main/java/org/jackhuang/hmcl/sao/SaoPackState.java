@@ -27,6 +27,8 @@ public enum SaoPackState {
     CHECKING,
     /// Nothing installed yet; 下载 runs the first install (Link Start refuses).
     NOT_INSTALLED,
+    /// An installed receipt remains, but the current source ZIP must be imported again for online play or repair.
+    SOURCE_REQUIRED,
     /// The pack this launcher has is newer than the installed one; 更新 installs it (Link Start refuses).
     UPDATE_READY,
     /// Install, update or repair is running; progress comes from [SaoLauncherService#progress()].

@@ -156,7 +156,7 @@ public final class SaoPackInstaller {
         return apply(source, false, true, null);
     }
 
-    /// Switches the exact full-pack source in the same transaction as the receipt.
+    /// Switches the exact full-pack source in the same transaction as the receipt, preserving unchanged settings seeds.
     Result applyCachedFull(SaoPackArchive source, boolean repair) throws Exception {
         return apply(source, repair, !repair, source.zip().getFileName().toString());
     }
@@ -251,6 +251,7 @@ public final class SaoPackInstaller {
         recoverLocked();
         @Nullable SaoPackManifest previous = installed();
         SaoPackManifest manifest = source.manifest();
+        boolean reimport = repair && acceptedArchive != null && previous != null && manifest.version().equals(previous.version());
         if (acceptedArchive == null && manifest.equals(previous)) acceptedArchive = installedArchive();
         if (previous != null && org.jackhuang.hmcl.util.versioning.VersionNumber.compare(manifest.version(), previous.version()) < 0)
             throw new IOException("Refusing to downgrade the installed SAO pack");
@@ -280,6 +281,9 @@ public final class SaoPackInstaller {
             if (playerOwned) {
                 if (SaoPackFiles.matches(target, file)) verified++;
                 else preserved++;
+            } else if (reimport && !inventoryChanged && SaoQuickUpdate.isGameWrittenSetting(file.path())
+                    && Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                preserved++;
             } else if (repair || previous == null || inventoryChanged) {
                 if (!SaoPackFiles.matches(target, file)) changed.add(file);
                 else verified++;
