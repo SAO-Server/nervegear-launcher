@@ -41,6 +41,7 @@ import org.jackhuang.hmcl.sao.SaoData;
 import org.jackhuang.hmcl.sao.SaoInstallProgress;
 import org.jackhuang.hmcl.sao.SaoLauncherService;
 import org.jackhuang.hmcl.sao.SaoPackState;
+import org.jackhuang.hmcl.sao.SaoReadiness;
 import org.jackhuang.hmcl.ui.SVG;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -259,7 +260,9 @@ final class SaoPackApp {
 
             // The backend's sentence, verbatim.
             String text;
-            if (pack) text = p.message().isBlank() ? (installed == null ? FIRST_RUN : "") : p.message();
+            SaoReadiness readiness = s.readiness().get();
+            if (pack && readiness.kind() == SaoReadiness.Kind.IMPORT) text = readiness.reason();
+            else if (pack) text = p.message().isBlank() ? (installed == null ? FIRST_RUN : "") : p.message();
             else if (lu.restartRequired()) text = lu.message();
             else text = u.message();
             message.setText(text);
@@ -402,7 +405,7 @@ final class SaoPackApp {
         });
 
         Observable[] watched = {s.downloadPrompt(), s.updateStatus(), s.launcherUpdate(), s.lastError(), s.installedVersion(),
-                s.state(), s.progress(), s.installProgress(), BUSY, RESULT, CHECKS};
+                s.state(), s.readiness(), s.progress(), s.installProgress(), BUSY, RESULT, CHECKS};
         InvalidationListener on = o -> refresh.run();
         for (Observable o : watched) o.addListener(on);
         // While the window is up the backend watches Downloads; closing it stops that and drops the half-done quick

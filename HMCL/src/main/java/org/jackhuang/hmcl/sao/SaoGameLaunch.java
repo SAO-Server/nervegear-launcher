@@ -69,7 +69,7 @@ final class SaoGameLaunch {
 
     /// States from which Link Start may begin; a failed attempt can be retried without Repair or a restart.
     private static boolean launchable(SaoPackState current) {
-        return current == SaoPackState.NOT_INSTALLED || current == SaoPackState.UPDATE_READY
+        return current == SaoPackState.NOT_INSTALLED || current == SaoPackState.SOURCE_REQUIRED || current == SaoPackState.UPDATE_READY
                 || current == SaoPackState.READY || current == SaoPackState.FAILED;
     }
 

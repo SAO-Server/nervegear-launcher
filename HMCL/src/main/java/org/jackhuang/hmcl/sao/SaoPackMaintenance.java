@@ -161,7 +161,8 @@ final class SaoPackMaintenance {
             @Nullable String available = pack != null && Files.isRegularFile(pack.zip(), LinkOption.NOFOLLOW_LINKS)
                     ? pack.manifest().version() : null;
             if (!offline && installed != null && (available == null || VersionNumber.compare(available, installed.version()) < 0))
-                return new SaoReadiness(SaoReadiness.Kind.DOWNLOAD, "缺少当前版本的整合包，请重新导入", SaoReadiness.Action.PACK_WINDOW);
+                return new SaoReadiness(SaoReadiness.Kind.IMPORT,
+                        "已安装 v" + installed.version() + "，请导入原整合包 ZIP 以恢复校验。", SaoReadiness.Action.PACK_WINDOW);
             return SaoReadinessCheck.check(available, installed,
                     offline || localPack() || metadata == null ? null : metadata.pack().version(), quark, owner.game.instanceDir(),
                     owner.steps, offline && owner.allowModifiedModsOffline());
@@ -715,9 +716,11 @@ final class SaoPackMaintenance {
     void refreshState() throws IOException {
         @Nullable SaoPackManifest installed = owner.installer.installed();
         @Nullable SaoPackArchive pack = owner.source;
-        SaoPackState next = pack == null || installed == null ? SaoPackState.NOT_INSTALLED
-                : VersionNumber.compare(pack.manifest().version(), installed.version()) > 0 ? SaoPackState.UPDATE_READY : SaoPackState.READY;
         SaoReadiness ready = computeReadiness();
+        SaoPackState next = installed == null ? SaoPackState.NOT_INSTALLED
+                : ready.kind() == SaoReadiness.Kind.IMPORT ? SaoPackState.SOURCE_REQUIRED
+                : pack != null && VersionNumber.compare(pack.manifest().version(), installed.version()) > 0
+                    ? SaoPackState.UPDATE_READY : SaoPackState.READY;
         SaoPackEngine.publish(() -> {
             owner.readiness.set(ready);
             owner.installedVersion.set(installed == null ? null : installed.version()); owner.state.set(next); owner.progress.set(1); owner.step.set("");

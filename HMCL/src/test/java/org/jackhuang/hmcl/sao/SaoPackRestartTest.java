@@ -24,6 +24,7 @@ import org.jackhuang.hmcl.game.GameInstancePatch;
 import org.jackhuang.hmcl.game.Library;
 import org.jackhuang.hmcl.util.gson.JsonUtils;
 import org.jetbrains.annotations.NotNullByDefault;
+import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +36,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -49,6 +51,64 @@ class SaoPackRestartTest {
     /// Closing and reopening an untouched installation retains readiness through real repository discovery.
     @Test void unchangedInstallRestartsReady() throws Exception {
         Path root = install();
+        assertReady(root);
+    }
+
+    /// A missing accepted ZIP is recoverable through the normal signed-drop path without reinstalling existing files.
+    @Test void missingCacheKeepsInstallAndAcceptsOriginalZip() throws Exception {
+        Path root = install();
+        Path original = temporary.resolve("original.zip");
+        Path managed = instance(root).resolve("config/authored.txt");
+        Path runtimeSetting = instance(root).resolve("config/example-common.toml");
+        Path receipt = instance(root).resolve(SaoPackInstaller.RECEIPT);
+        String committedReceipt = Files.readString(receipt);
+        Files.writeString(runtimeSetting, "enabled = false\n# changed by the game\n");
+        try (SaoPackEngine engine = open(root)) {
+            Path cache = engine.requireSource().zip();
+            Files.copy(cache, original);
+            SaoPackFiles.deleteTree(cache.getParent());
+        }
+
+        var release = new SaoData.PackRelease("0.8", "original.zip", Files.size(original), SaoUpdates.sha256(original));
+        var policy = new SaoData.VersionMetadata(2, SaoUpdates.QUARK_URL, release, List.of(),
+                new SaoData.LauncherRelease("0.1.0", "0.1.0"));
+        SaoReleaseTestSupport.cacheVersion(root, JsonUtils.GSON.toJson(policy));
+        try (SaoPackEngine engine = SaoReleaseTestSupport.engine(root, null, false)) {
+            engine.processControl(List::of, (managedProcess, alive) -> { throw new AssertionError("Unexpected process prompt"); });
+            engine.packReady.get(20, TimeUnit.SECONDS);
+            assertEquals("0.8", engine.installedVersion().get());
+            assertEquals(SaoPackState.SOURCE_REQUIRED, engine.state().get());
+            assertEquals("导入原整合包", engine.readiness().get().buttonText());
+            assertEquals(SaoReadiness.Action.PACK_WINDOW, engine.readiness().get().action());
+            assertEquals(SaoReadiness.READY, engine.computeReadiness(true));
+            assertEquals(committedReceipt, Files.readString(receipt));
+
+            Files.delete(managed);
+            assertFalse(engine.computeReadiness(true).ready());
+            engine.installer = new SaoPackInstaller(instance(root), (file, destination) -> { throw new AssertionError("Unexpected download"); },
+                    Map.of(), (label, amount) -> { });
+            engine.setGameSteps(new SaoReadinessCheck.GameSteps() {
+                /// Keeps the test isolated from HMCL library and asset downloads.
+                @Override public void ensureInstalled(boolean repair) { }
+
+                /// Still verifies the real fixture's Minecraft, NeoForge and Java availability.
+                @Override public @Nullable String missing() throws Exception { return engine.game.readinessProblem(); }
+
+                /// Import only must never start the game.
+                @Override public void launch(org.jackhuang.hmcl.auth.Account account, SaoPackManifest manifest,
+                                             int memoryMiB, SaoData.GameWindow window, String jvmArgs,
+                                             char @Nullable [] password, boolean offline, @Nullable String signedServer,
+                                             java.util.function.BooleanSupplier cancelled, org.jackhuang.hmcl.launch.ProcessListener listener) {
+                    throw new AssertionError("Unexpected launch");
+                }
+            });
+            engine.acceptDroppedFiles(List.of(original)).get(20, TimeUnit.SECONDS);
+            assertEquals(SaoReadiness.READY, engine.readiness().get());
+            assertEquals("unchanged authored payload", Files.readString(managed));
+            assertEquals("enabled = false\n# changed by the game\n", Files.readString(runtimeSetting));
+            assertEquals(committedReceipt, Files.readString(receipt));
+            assertEquals(-1, Files.mismatch(original, engine.requireSource().zip()));
+        }
         assertReady(root);
     }
 
