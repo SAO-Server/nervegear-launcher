@@ -311,7 +311,7 @@ final class SaoPackMaintenance {
     /// Installs a manually dropped Beta patch through the same verified-base transaction as official updates.
     private void applyBetaQuick(Path path, long size) throws Exception {
         SaoPackArchive base = owner.requireSource();
-        if (localPack()) throw new IOException("请先安装与测试补丁对应的官方整合包");
+        if (localPack()) throw new IOException("请先安装对应的官方完整整合包，再应用本地更新包。");
         Path cache = SaoPackFiles.resolve(owner.root, "pack-cache");
         Path snapshot = SaoUpdates.snapshot(path, size, SaoUpdates.sha256(path), cache);
         try {
@@ -319,7 +319,7 @@ final class SaoPackMaintenance {
             SaoPackManifest next = SaoQuickUpdate.open(snapshot).after();
             if (!current.server().equals(next.server()) || !current.serverNodes().equals(next.serverNodes())
                     || !current.accountApi().equals(next.accountApi()) || !current.newsUrl().equals(next.newsUrl()))
-                throw new IOException("测试补丁不能变更正式服、账号或公告地址");
+                throw new IOException("本地更新包不能变更官方服务器、账号服务或公告地址。");
             SaoPackArchive patched = owner.installer.applyQuick(List.of(snapshot), base, cache, owner.extras::checkInstallCapacity);
             owner.settings.put("betaPackArchive", patched.zip().getFileName().toString());
             acceptSource(patched);

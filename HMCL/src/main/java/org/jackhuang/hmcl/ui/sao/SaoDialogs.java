@@ -227,7 +227,7 @@ public final class SaoDialogs {
     static void previousCrash(SaoLauncherService service) {
         if (service.consumePreviousCrash()) {
             Controllers.dialog(new SaoDiagnosticDialog(service, "启动器上次异常退出",
-                    "可导出日志，帮助维护团队定位问题。", "", false));
+                    "可导出日志，前往官方玩家 QQ 群（1104279677）联系管理员定位问题。", "", false));
         }
     }
 

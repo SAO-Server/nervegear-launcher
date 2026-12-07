@@ -79,6 +79,12 @@ class SaoErrorPresentationTest {
         assertEquals("无法导出存档", fallback.summary());
         assertTrue(fallback.action().contains("导出日志"));
         assertEquals("Unclassified exception", fallback.details());
+        var generalFallback = SaoErrorPresentation.describe("操作未完成", new IOException("Unclassified exception"));
+        assertTrue(generalFallback.action().contains("1104279677"));
+        assertEquals("联机房间邀请码无效", SaoErrorPresentation.describe("加入房间失败: 联机房间邀请码格式无效，请检查是否完整复制且不含空格后重试。").summary());
+        assertEquals("游戏内存设置无效", SaoErrorPresentation.describe("内存设置失败: 游戏内存须设置在 2048 MiB 与系统可用物理内存之间，请重新调整。").summary());
+        assertEquals("下载线程数设置无效", SaoErrorPresentation.describe("下载设置失败: 并发下载线程数须设置在 1 到 256 之间，请重新调整。").summary());
+        assertEquals("游戏窗口分辨率无效", SaoErrorPresentation.describe("窗口设置失败: 游戏窗口分辨率须在 320×240 至 16384×16384 之间，请重新输入。").summary());
         var account = SaoErrorPresentation.describe("无法完成登录", new SaoAccountException("请先验证邮箱", "needVerify"));
         assertEquals("请先验证邮箱", account.summary());
     }

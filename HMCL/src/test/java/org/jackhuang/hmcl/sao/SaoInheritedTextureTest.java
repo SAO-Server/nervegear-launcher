@@ -125,7 +125,7 @@ class SaoInheritedTextureTest {
         try (var fixture = new Fixture()) {
             var client = new SaoAccountClient(fixture::root,() -> "zh_cn");fixture.failure = "textureRefreshLimited";
             var limited = assertThrows(SaoAccountException.class,() -> client.refreshInheritedTextures(fixture.root(),"FixtureBearer"));assertEquals("操作太频繁，请 3 分钟后再试",limited.getMessage());fixture.failure = "premiumUnlinked";
-            assertEquals("未绑定微软账号",assertThrows(SaoAccountException.class,() -> client.refreshInheritedTextures(fixture.root(),"FixtureBearer")).getMessage());
+            assertEquals("未绑定 Microsoft 正版账号",assertThrows(SaoAccountException.class,() -> client.refreshInheritedTextures(fixture.root(),"FixtureBearer")).getMessage());
         }
     }
 
@@ -150,7 +150,7 @@ class SaoInheritedTextureTest {
         var images = SaoTextureSamples.images();assertEquals(6,images.size()); for (var entry:images.entrySet()) {
             var image = entry.getValue();assertEquals("file",image.url().getScheme());byte[] bytes = Files.readAllBytes(Path.of(image.url()));assertEquals(image.hash(),HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));var decoded = Objects.requireNonNull(ImageIO.read(new ByteArrayInputStream(bytes)));assertEquals(64,decoded.getWidth());assertEquals(entry.getKey().endsWith("Skin") ? 64 : 32,decoded.getHeight());
         }
-        assertEquals("未绑定微软账号",SaoTextureState.empty().statusLabel());
+        assertEquals("未绑定 Microsoft 正版账号",SaoTextureState.empty().statusLabel());
     }
 
     /// In-memory credential fixture owns no native keychain, persisted account or password copy.

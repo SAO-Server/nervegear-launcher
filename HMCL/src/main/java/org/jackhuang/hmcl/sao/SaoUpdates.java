@@ -312,7 +312,7 @@ final class SaoUpdates {
         boolean blocked = compareInstalled(launcher, metadata.launcher().min()) < 0;
         boolean optional = !blocked && compareInstalled(launcher, metadata.launcher().latest()) < 0
                 && !metadata.launcher().latest().equals(dismissedLatest);
-        String message = blocked ? "启动器版本过低，请先从夸克下载完整启动器后再 Link Start（最低版本 " + metadata.launcher().min() + "）"
+        String message = blocked ? "启动器版本过低，请先从夸克网盘下载完整启动器后再点击「Link Start」（最低版本 " + metadata.launcher().min() + "）"
                 : optional ? metadata.launcher().artifact() != null && !metadata.launcher().nativeRequired()
                         ? "请把 [NerveGear启动器 " + metadata.launcher().latest() + "] 的更新包拖进来"
                         : "有新版启动器 " + metadata.launcher().latest() + "，请从夸克下载完整启动器；也可暂时忽略" : "";

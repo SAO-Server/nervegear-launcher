@@ -131,7 +131,7 @@ final class SaoFeedbackZip {
                     catch (IOException unavailable) { omitted.add(entry.getKey() + ": 文件不可读"); continue; }
                     if (entry.getKey().endsWith(".json")) {
                         try { total += addJson(zip, entry.getKey(), text, limit); }
-                        catch (JsonParseException invalid) { omitted.add(entry.getKey() + ": JSON 无效或超出大小上限"); }
+                        catch (JsonParseException invalid) { omitted.add(entry.getKey() + ": 数据格式异常或超出大小上限"); }
                     } else {
                         total += add(zip, entry.getKey(), text, limit);
                     }
