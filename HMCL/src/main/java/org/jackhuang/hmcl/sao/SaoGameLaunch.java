@@ -69,7 +69,7 @@ final class SaoGameLaunch {
 
     /// States from which Link Start may begin; a failed attempt can be retried without Repair or a restart.
     private static boolean launchable(SaoPackState current) {
-        return current == SaoPackState.NOT_INSTALLED || current == SaoPackState.UPDATE_READY
+        return current == SaoPackState.NOT_INSTALLED || current == SaoPackState.SOURCE_REQUIRED || current == SaoPackState.UPDATE_READY
                 || current == SaoPackState.READY || current == SaoPackState.FAILED;
     }
 
@@ -131,7 +131,7 @@ final class SaoGameLaunch {
                     boolean install = previous == null || VersionNumber.compare(pack.manifest().version(), previous.version()) > 0;
                     if (install) owner.extras.checkInstallCapacity();
                     owner.steps.ensureInstalled(false);
-                    if (install) owner.installer.apply(pack, false);
+                    if (install) owner.maintenance.applyActive(pack, false);
                     launchManifest = pack.manifest();
                 }
                 owner.files.enforceRequiredResources();

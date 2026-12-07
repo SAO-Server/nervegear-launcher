@@ -219,6 +219,17 @@ public interface SaoLauncherService {
         return CompletableFuture.completedFuture(null);
     }
 
+    /// Whether a trusted mod download is accepting local files, including after a failed attempt.
+    default boolean localModsAvailable() { return false; }
+
+    /// Routes only dependencies named in the current trusted inventory away from the archive/update drag handler.
+    default boolean acceptsLocalMods(List<Path> paths) { return false; }
+
+    /// Verifies and supplies local dependencies without taking the pack transaction's operation gate.
+    default CompletableFuture<Void> supplyLocalMods(List<Path> paths) {
+        return CompletableFuture.failedFuture(new java.io.IOException("当前没有待补齐的模组"));
+    }
+
     /// Staged launcher replacement and last bootstrap rollback result; restarting uses the native shell.
     default ReadOnlyObjectProperty<SaoData.LauncherUpdate> launcherUpdate() {
         return new SimpleObjectProperty<>(new SaoData.LauncherUpdate("", false, ""));
@@ -619,8 +630,18 @@ public interface SaoLauncherService {
         return unsupported();
     }
 
-    /// Resets the password with the mailed code (`POST /sao/reset`); the character keeps its ID and progress.
+    /// Resets the password with the mailed recovery key or six-digit code. The character keeps its ID and progress.
     default CompletableFuture<Void> oathReset(String name, String code, char[] password) {
+        return unsupported();
+    }
+
+    /// Restores the previous mailbox with the key or code sent to that address.
+    default CompletableFuture<Void> oathUndoEmail(String name, String code) {
+        return unsupported();
+    }
+
+    /// Requests another copy of the current undo message for the previous mailbox.
+    default CompletableFuture<Void> oathResendEmailUndo(String name, String email) {
         return unsupported();
     }
 

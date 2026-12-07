@@ -34,6 +34,7 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
 import javax.net.ssl.SSLContext;
+import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -48,8 +49,10 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /// Routes direct production ARGUS traffic through a hostname-preserving, per-client DNS resolver.
 @NotNullByDefault
@@ -109,6 +112,30 @@ final class SaoArgusHttp {
         var result = standard.send(request, HttpResponse.BodyHandlers.ofInputStream());
         return new Response(result.statusCode(), result.headers().firstValue("Date").orElse(null),
                 result.headers().firstValue("Content-Type").orElse(""), result.body());
+    }
+
+    /// Keeps account-response waits interruptible on JDKs whose streamed HTTP body reads ignore interruption.
+    Response sendAccount(HttpRequest request, byte @Nullable [] body, long started, int byteLimit)
+            throws IOException, InterruptedException {
+        if (usesArgusDns(request.uri(), ProxySelector.getDefault())) return sendDirect(argus, request, body);
+        var bounded = new SaoHttpBody(byteLimit);
+        var pending = standard.sendAsync(request, headers -> bounded);
+        try {
+            long remaining = request.timeout().orElse(Duration.ofSeconds(20)).toNanos() - (System.nanoTime() - started);
+            var result = pending.get(Math.max(0, remaining), TimeUnit.NANOSECONDS);
+            return new Response(result.statusCode(), result.headers().firstValue("Date").orElse(null),
+                    result.headers().firstValue("Content-Type").orElse(""), new ByteArrayInputStream(result.body()));
+        } catch (TimeoutException failure) {
+            throw new HttpTimeoutException("ARGUS response deadline");
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof IOException io) throw io;
+            throw new IOException("ARGUS response failed", failure.getCause());
+        } finally {
+            if (!pending.isDone()) {
+                bounded.cancel();
+                pending.cancel(true);
+            }
+        }
     }
 
     /// Chooses the DNS-aware client for the official host without breaking a proxy's own resolution.

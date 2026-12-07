@@ -19,6 +19,8 @@ package org.jackhuang.hmcl.util.tree;
 
 import kala.compress.archivers.tar.TarArchiveEntry;
 import kala.compress.archivers.tar.TarArchiveReader;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
+import org.jackhuang.hmcl.util.io.IOUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -34,6 +36,7 @@ import java.util.zip.GZIPInputStream;
  */
 public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArchiveEntry> {
 
+    /// Opens TAR or a TAR.GZ that expands within the archive byte budget.
     public static TarFileTree open(Path file) throws IOException {
         String fileName = file.getFileName().toString();
 
@@ -43,8 +46,9 @@ public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArch
             try (GZIPInputStream input = new GZIPInputStream(Files.newInputStream(file));
                  OutputStream output = Files.newOutputStream(tempFile, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.CREATE)
             ) {
-                input.transferTo(output);
-                tarFile = new TarArchiveReader(tempFile);
+                ArchiveLimits.copy(input, output, ArchiveLimits.compressedTarBudget(file, tempFile));
+                ArchiveLimits.checkTar(tempFile);
+                tarFile = loadCheckedTar(tempFile);
             } catch (Throwable e) {
                 try {
                     Files.deleteIfExists(tempFile);
@@ -56,7 +60,25 @@ public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArch
 
             return new TarFileTree(tarFile, tempFile);
         } else {
-            return new TarFileTree(new TarArchiveReader(file), null);
+            ArchiveLimits.checkTar(file);
+            return new TarFileTree(loadCheckedTar(file), null);
+        }
+    }
+
+    /// Checks the resolved TAR names, including extensions, before creating any directory tree.
+    private static TarArchiveReader loadCheckedTar(Path file) throws IOException {
+        TarArchiveReader tar = new TarArchiveReader(file);
+        try {
+            int remainingComponents = ArchiveLimits.PATH_COMPONENT_COUNT;
+            long remainingBytes = ArchiveLimits.EXPANDED_BYTES;
+            for (TarArchiveEntry entry : tar.getEntries()) {
+                remainingComponents = ArchiveLimits.remainingPathComponents(entry.getName(), remainingComponents);
+                remainingBytes -= ArchiveLimits.entrySize(entry.getRealSize(), -1, remainingBytes);
+            }
+            return tar;
+        } catch (Throwable failure) {
+            IOUtils.closeQuietly(tar, failure);
+            throw failure;
         }
     }
 
@@ -105,9 +127,11 @@ public final class TarFileTree extends ArchiveFileTree<TarArchiveReader, TarArch
         );
     }
 
+    /// Opens a TAR member through a length-checked stream.
     @Override
     public InputStream getInputStream(TarArchiveEntry entry) throws IOException {
-        return reader.getInputStream(entry);
+        long size = ArchiveLimits.entrySize(entry.getRealSize(), -1, ArchiveLimits.EXPANDED_BYTES);
+        return ArchiveLimits.checkedEntry(reader.getInputStream(entry), size);
     }
 
     @Override

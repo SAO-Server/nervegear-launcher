@@ -72,7 +72,7 @@ final class SaoOnlineData implements AutoCloseable {
         cache = root.resolve("online-news.json"); releases = new SaoReleaseState(root, trust);
         serverResolver = new SaoServerResolver(); hostLookup = InetAddress::getByName;
         exchange = (request, limit) -> {
-            CompletableFuture<HttpResponse<byte[]>> pending = http.sendAsync(request, info -> new NewsSubscriber(limit));
+            CompletableFuture<HttpResponse<byte[]>> pending = http.sendAsync(request, info -> new SaoHttpBody(limit));
             try {
                 HttpResponse<byte[]> response = pending.get(request.timeout().orElseThrow().toNanos(), TimeUnit.NANOSECONDS);
                 return new Response(response.statusCode(), response.headers().firstValue("location").orElse(null), response.body(),
@@ -414,48 +414,6 @@ final class SaoOnlineData implements AutoCloseable {
             if ((next & 128) == 0) return value;
         }
         throw new IOException("Invalid VarInt");
-    }
-
-    /// A demand-driven response accumulator that rejects oversized news before buffering the whole body.
-    @NotNullByDefault
-    static final class NewsSubscriber implements HttpResponse.BodySubscriber<byte[]> {
-        /// Per-document decoded response byte limit.
-        private final int limit;
-        /// At most MAX_NEWS_BYTES accepted response bytes.
-        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        /// Completes with a validated-size response or the first transport/size error.
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-        /// Current publisher subscription, null before onSubscribe.
-        private @Nullable java.util.concurrent.Flow.Subscription subscription;
-        /// Retains the historical news limit for existing callers and regression tests.
-        NewsSubscriber() { this(MAX_NEWS_BYTES); }
-
-        /// Uses the smaller version-document limit when fetching release metadata.
-        NewsSubscriber(int limit) { this.limit = limit; }
-
-        /// Returns the completion observed by HttpClient.send.
-        @Override public CompletionStage<byte[]> getBody() { return result; }
-
-        /// Requests one chunk at a time, bounding buffering independently of upstream chunk count.
-        @Override public void onSubscribe(java.util.concurrent.Flow.Subscription value) { subscription = value; value.request(1); }
-
-        /// Cancels immediately when a chunk would exceed the document limit.
-        @Override public void onNext(List<java.nio.ByteBuffer> chunks) {
-            for (java.nio.ByteBuffer chunk : chunks) {
-                if (chunk.remaining() > limit - bytes.size()) {
-                    if (subscription != null) subscription.cancel();
-                    result.completeExceptionally(new IOException("News document is too large")); return;
-                }
-                byte[] copy = new byte[chunk.remaining()]; chunk.get(copy); bytes.writeBytes(copy);
-            }
-            if (subscription != null) subscription.request(1);
-        }
-
-        /// Propagates a network error without replacing the last-good cache.
-        @Override public void onError(Throwable failure) { result.completeExceptionally(failure); }
-
-        /// Completes the bounded response after the publisher sends every accepted chunk.
-        @Override public void onComplete() { result.complete(bytes.toByteArray()); }
     }
 
     /// Cancels pending resolution on launcher shutdown.

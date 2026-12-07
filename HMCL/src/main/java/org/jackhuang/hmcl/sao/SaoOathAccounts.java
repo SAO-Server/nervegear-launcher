@@ -443,17 +443,38 @@ final class SaoOathAccounts implements AutoCloseable {
         return submit(() -> { mailPost("sao/forgot", "forgot", name, object("username", name), null); if (session != null) refresh(); });
     }
 
-    /// Changes a recovered password; matching remembered credentials and revoked sessions are removed.
+    /// Sets the recovered password and clears local credentials for that character.
     CompletableFuture<Void> reset(String name, String code, char[] supplied) {
         char[] password = Objects.requireNonNull(own(supplied));
         return submit(() -> {
             JsonObject body = object("username", name, "code", code, "password", new String(password));
             try { client.json("POST", "sao/reset", body, null); }
-            finally { body.remove("password"); }
+            finally { body.remove("code"); body.remove("password"); }
+            forgetRecoverySession(name);
             if (remembered != null && remembered.equalsIgnoreCase(name)) forget();
-            if (session != null && requireSession().name().equalsIgnoreCase(name)) refreshRevoked();
-            else if (session != null) refresh();
         }, password);
+    }
+
+    /// Uses an old-mail recovery key or six-digit code without creating an ARGUS session.
+    CompletableFuture<Void> undoEmail(String name, String code) {
+        return submit(() -> {
+            JsonObject body = object("username", name, "code", code);
+            try { client.json("POST", "sao/email/undo", body, null); }
+            finally { body.remove("code"); }
+            forgetRecoverySession(name);
+        });
+    }
+
+    /// Requests a resend for a still-pending mailbox change using the normal mail proof.
+    CompletableFuture<Void> resendEmailUndo(String name, String email) {
+        return submit(() -> mailPost("sao/email/undo/resend", "undo", name,
+                object("username", name, "email", email), null));
+    }
+
+    /// Clears the already-revoked session only if it belongs to the recovered character.
+    private void forgetRecoverySession(String name) {
+        @Nullable Session active = session;
+        if (active != null && active.name().equalsIgnoreCase(name)) clear();
     }
 
     /// Changes the mailbox after re-proving the current password, then observes the server's session revocation. A

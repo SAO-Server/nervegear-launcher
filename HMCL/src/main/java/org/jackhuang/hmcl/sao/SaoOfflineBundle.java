@@ -19,6 +19,7 @@
 package org.jackhuang.hmcl.sao;
 
 import com.google.gson.*;
+import org.jackhuang.hmcl.util.io.ArchiveLimits;
 import org.jackhuang.hmcl.util.DigestUtils;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
@@ -73,8 +74,10 @@ public final class SaoOfflineBundle {
 
     /// Detects an offline archive without loading its potentially large index or payload into memory.
     static boolean recognizes(Path archive) throws IOException {
-        try (ZipFile zip = new ZipFile(archive.toFile())) { return zip.getEntry(INDEX) != null; }
-        catch (ZipException invalid) { return false; }
+        try {
+            ArchiveLimits.checkZip(archive);
+            try (ZipFile zip = new ZipFile(archive.toFile())) { return zip.getEntry(INDEX) != null; }
+        } catch (ZipException invalid) { return false; }
     }
 
     /// Rejects traversal, Windows aliases, reserved names and platform-dependent separators.
@@ -135,6 +138,7 @@ public final class SaoOfflineBundle {
         if (Files.isSymbolicLink(root)) throw new IOException("Linked launcher data root");
         SaoUninstaller.rejectLinksBelow(root, parent);
         Files.createDirectories(parent);
+        ArchiveLimits.checkZip(archive);
         Path stage = Files.createTempDirectory(parent, ".import-");
         boolean published = false;
         try (ZipFile zip = new ZipFile(archive.toFile())) {

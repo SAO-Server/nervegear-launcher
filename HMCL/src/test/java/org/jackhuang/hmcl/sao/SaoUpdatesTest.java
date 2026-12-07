@@ -176,7 +176,7 @@ class SaoUpdatesTest {
     /// The response subscriber actively cancels before buffering beyond the smaller version cap.
     @Test void versionSubscriberCancelsOversizedBodies() {
         AtomicBoolean cancelled = new AtomicBoolean();
-        SaoOnlineData.NewsSubscriber subscriber = new SaoOnlineData.NewsSubscriber(SaoUpdates.MAX_VERSION_BYTES);
+        SaoHttpBody subscriber = new SaoHttpBody(SaoUpdates.MAX_VERSION_BYTES);
         subscriber.onSubscribe(new Flow.Subscription() {
             /// Chunks are delivered directly by the fixture.
             @Override public void request(long count) { }
@@ -186,6 +186,22 @@ class SaoUpdatesTest {
         });
         subscriber.onNext(List.of(ByteBuffer.wrap(new byte[SaoUpdates.MAX_VERSION_BYTES + 1])));
         assertTrue(cancelled.get()); assertThrows(CompletionException.class, () -> subscriber.getBody().toCompletableFuture().join());
+    }
+
+    /// An interrupted caller cancels a subscription even if HTTP headers arrive afterward.
+    @Test void cancellationBeforeResponseHeadersReleasesThePublisher() {
+        var cancelled = new AtomicBoolean();
+        var subscriber = new SaoHttpBody(8);
+        subscriber.cancel();
+        subscriber.onSubscribe(new Flow.Subscription() {
+            /// A cancelled request never asks for more body bytes.
+            @Override public void request(long count) { fail("Cancelled subscriber requested " + count + " bytes"); }
+
+            /// Confirms late subscription was cancelled instead of retained.
+            @Override public void cancel() { cancelled.set(true); }
+        });
+        assertTrue(cancelled.get());
+        assertTrue(subscriber.getBody().toCompletableFuture().isCancelled());
     }
 
     /// Exact size/name filtering ignores incomplete suffixes, same-sized renamed files and symlinks.

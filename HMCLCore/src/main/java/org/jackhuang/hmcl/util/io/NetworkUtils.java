@@ -446,28 +446,33 @@ public final class NetworkUtils {
         return UTF_8;
     }
 
+    /// Caps the decoded text body for metadata, API replies and HTTP errors.
+    private static final int MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+    /// Reads and closes a bounded, decoded response from a URL connection.
     public static String readFullyAsString(URLConnection con) throws IOException {
         try {
             var contentEncoding = ContentEncoding.fromConnection(con);
             Charset charset = getCharsetFromContentType(con.getHeaderField("Content-Type"));
-
-            try (InputStream stdout = con.getInputStream()) {
-                return IOUtils.readFullyAsString(contentEncoding.wrap(stdout), charset);
-            } catch (IOException e) {
-                if (con instanceof HttpURLConnection) {
-                    try (InputStream stderr = ((HttpURLConnection) con).getErrorStream()) {
-                        if (stderr == null)
-                            throw e;
-                        return IOUtils.readFullyAsString(contentEncoding.wrap(stderr), charset);
-                    }
-                } else {
-                    throw e;
-                }
+            try (InputStream body = responseStream(con);
+                 InputStream decoded = contentEncoding.wrap(body)) {
+                return new String(IOUtils.readFully(decoded, MAX_RESPONSE_BYTES), charset);
             }
         } finally {
-            if (con instanceof HttpURLConnection) {
-                ((HttpURLConnection) con).disconnect();
+            if (con instanceof HttpURLConnection http) http.disconnect();
+        }
+    }
+
+    /// Finds the body exactly once; an error stream is only used when opening the success body fails.
+    private static InputStream responseStream(URLConnection con) throws IOException {
+        try {
+            return con.getInputStream();
+        } catch (IOException failure) {
+            if (con instanceof HttpURLConnection http) {
+                @Nullable InputStream error = http.getErrorStream();
+                if (error != null) return error;
             }
+            throw failure;
         }
     }
 

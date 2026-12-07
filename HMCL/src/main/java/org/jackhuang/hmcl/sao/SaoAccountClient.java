@@ -104,7 +104,7 @@ final class SaoAccountClient {
                 JsonObject challenge = jsonAt(origin, "GET", query, null, null);
                 submitted.add("pow", SaoProofOfWork.solve(challenge, purpose, identity, cancelled));
             } catch (SaoAccountException failure) {
-                if (!failure.code().equals("powUnavailable")) throw failure;
+                if (!failure.code().equals("powUnavailable") || purpose.equals("undo")) throw failure;
             }
             SaoProofOfWork.checkCancelled(cancelled);
             return jsonAt(origin, "POST", route, submitted, bearer);
@@ -237,7 +237,7 @@ final class SaoAccountClient {
             if (!contentType.isEmpty()) builder.header("Content-Type", contentType);
             if (bearer != null) builder.header("Authorization", "Bearer " + bearer);
             builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
-            var response = SaoArgusHttp.INSTANCE.send(builder.build(), body);
+            var response = SaoArgusHttp.INSTANCE.sendAccount(builder.build(), body, started, MAX_RESPONSE);
             int status = response.statusCode();
             byte[] bytes;
             try (InputStream input = response.body()) {
@@ -254,6 +254,7 @@ final class SaoAccountClient {
             }
             return bytes;
         } catch (SaoAccountException failure) { throw failure; }
+        catch (SaoHttpBody.TooLarge failure) { throw invalidResponse(); }
         catch (InterruptedException failure) { Thread.currentThread().interrupt(); throw new SaoAccountException("账号操作已取消。", "cancelled"); }
         catch (IOException | RuntimeException failure) {
             String kind = networkFailureKind(failure);
@@ -395,7 +396,11 @@ final class SaoAccountClient {
         if (status >= 500) return new SaoAccountException("账号服务暂时无法处理请求。请稍后重试。", "unavailable", TransportReason.HTTP);
         return switch (message) {
             case "Email verification required." -> new SaoAccountException("此操作需要已验证的邮箱。请先完成邮箱验证。", "needVerify");
-            case "Confirmation expired." -> new SaoAccountException("验证码错误或已过期。请检查邮件中的最新验证码。", "invalidCode");
+            case "Confirmation expired." -> new SaoAccountException(
+                    route.endsWith("/sao/reset") || route.endsWith("/sao/email/undo")
+                            ? "恢复密钥或验证码无效。请核对对应操作的邮件。"
+                            : "验证码错误或已过期。请检查邮件中的最新验证码。",
+                    "invalidCode");
             case "Name reserved." -> new SaoAccountException("这个名字暂不可用", "reservedName");
             case "Destination already registered." -> new SaoAccountException("这个名字已被注册", "nameTaken");
             case "Console approval required for account move." -> new SaoAccountException("账号迁移请加 QQ 群 1104279677 联系管理员。", "approvalRequired");

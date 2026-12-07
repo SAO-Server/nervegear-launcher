@@ -47,6 +47,10 @@ final class SaoUpdates {
     /// Maximum UTF-8 document bytes; news retains its independent larger limit.
     static final int MAX_VERSION_BYTES = 16384;
 
+    /// Version-specific root fields that can carry policy in launcher releases.
+    static final @Unmodifiable Set<String> POLICY_FIELDS =
+            Set.of("quark", "pack", "updates", "launcher", "server", "accountApi", "maintenance", "patchOrigin");
+
     /// Utility class.
     private SaoUpdates() { }
 
@@ -57,10 +61,8 @@ final class SaoUpdates {
             reader.setStrictness(Strictness.STRICT);
             JsonObject root = object(reader, 0);
             if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Trailing version data");
-            Set<String> rootFields = new HashSet<>(Set.of("schema", "sequence", "quark", "pack", "updates", "launcher"));
-            for (String optional : List.of("server", "accountApi", "maintenance")) if (root.has(optional)) rootFields.add(optional);
-            // Unknown fields from newer releases are ignored (they are signed too); every known field stays strict.
-            if (!root.keySet().containsAll(rootFields)) throw new IOException("Unexpected or missing version fields");
+            if (root.has("news") || !root.keySet().containsAll(Set.of("schema", "sequence", "quark", "pack", "updates", "launcher")))
+                throw new IOException("Unexpected or missing version fields");
             @Nullable String server = root.has("server") ? server(string(root, "server")) : null;
             @Nullable String accountApi = root.has("accountApi") ? accountApi(string(root, "accountApi")) : null;
             @Nullable String patchOrigin = root.has("patchOrigin") ? SaoPatchDownload.validateOrigin(string(root, "patchOrigin")) : null;

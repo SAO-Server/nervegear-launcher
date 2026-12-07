@@ -88,6 +88,15 @@ public final class IOUtils {
         }
     }
 
+    /// Reads and closes a stream, rejecting content that exceeds the byte limit.
+    public static byte[] readFully(InputStream stream, int maximumBytes) throws IOException {
+        try (stream) {
+            byte[] bytes = stream.readNBytes(Math.addExact(maximumBytes, 1));
+            if (bytes.length > maximumBytes) throw new IOException("Input exceeds the byte limit");
+            return bytes;
+        }
+    }
+
     public static String readFullyAsString(InputStream stream) throws IOException {
         return new String(readFully(stream), UTF_8);
     }

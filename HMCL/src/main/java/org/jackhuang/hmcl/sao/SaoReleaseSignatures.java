@@ -89,12 +89,28 @@ final class SaoReleaseSignatures {
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
     }
 
-    /// Strict bounded news policy; schema 2 intentionally rejects the former unsigned shape.
+    /// Required news roots shared by the read and signing paths.
+    private static final @Unmodifiable Set<String> NEWS_FIELDS = Set.of("schema", "sequence", "news");
+
+    /// Signs only documents with the defined news envelope so future policy fields cannot be signed as news.
+    static NewsDocument newsForSigning(String document) throws IOException {
+        return news(document, true);
+    }
+
+    /// Reads signed news, retaining compatibility with non-policy extensions from other releases.
     static NewsDocument news(String document) throws IOException {
+        return news(document, false);
+    }
+
+    /// Strict bounded news policy; schema 2 intentionally rejects the former unsigned shape.
+    private static NewsDocument news(String document, boolean signing) throws IOException {
         if (document.getBytes(StandardCharsets.UTF_8).length > MAX_NEWS_BYTES) throw new IOException("News document is too large");
         try {
             JsonObject root = object(document);
-            required(root, Set.of("schema", "sequence", "news"));
+            required(root, NEWS_FIELDS);
+            if (root.keySet().stream().anyMatch(SaoUpdates.POLICY_FIELDS::contains)
+                    || signing && !root.keySet().equals(NEWS_FIELDS))
+                throw new IOException("Fields are outside the news document purpose");
             if (number(root, "schema") != 2) throw new IOException("Unsupported news schema");
             long sequence = number(root, "sequence");
             JsonElement items = root.get("news");
@@ -169,12 +185,12 @@ final class SaoReleaseSignatures {
         };
     }
 
-    /// Requires the complete known field set, including mandatory sequence fields.
-    /// Requires the known fields of a signed release document; unknown fields from newer releases are ignored.
-    static void required(JsonObject object, Set<String> fields) throws IOException {
+    /// Requires known fields while allowing non-policy extensions in supported document envelopes.
+    private static void required(JsonObject object, Set<String> fields) throws IOException {
         if (!object.keySet().containsAll(fields)) throw new IOException("Missing release fields");
     }
 
+    /// Requires an exact set of fields.
     static void fields(JsonObject object, Set<String> fields) throws IOException {
         if (!object.keySet().equals(fields)) throw new IOException("Unexpected or missing release fields");
     }

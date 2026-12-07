@@ -186,7 +186,24 @@ public final class CompressingUtils {
 
     /// Opens a reader using the supplied charset for names without Unicode metadata.
     private static ZipArchiveReader openZipFile(Path zipFile, Charset charset) throws IOException {
-        return new ZipArchiveReader(zipFile, charset, true, true);
+        var channel = Files.newByteChannel(zipFile);
+        try {
+            ArchiveLimits.checkZip(channel);
+            ZipArchiveReader reader = new ZipArchiveReader(channel, zipFile.toString(), charset, true, true);
+            try {
+                long remaining = ArchiveLimits.EXPANDED_BYTES;
+                for (ZipArchiveEntry entry : reader.getEntries()) {
+                    remaining -= ArchiveLimits.entrySize(entry.getSize(), entry.getCompressedSize(), remaining);
+                }
+                return reader;
+            } catch (Throwable failure) {
+                IOUtils.closeQuietly(reader, failure);
+                throw failure;
+            }
+        } catch (Throwable failure) {
+            IOUtils.closeQuietly(channel, failure);
+            throw failure;
+        }
     }
 
     /// Configures a ZIP filesystem whose filename charset is detected when opened.
@@ -293,7 +310,7 @@ public final class CompressingUtils {
     /// @throws IOException if the archive or entry cannot be read
     /// @throws NullPointerException if the entry does not exist
     public static String readTextZipEntry(Path zipFile, String name) throws IOException {
-        try (ZipArchiveReader s = new ZipArchiveReader(zipFile)) {
+        try (ZipArchiveReader s = openZipFile(zipFile)) {
             return readTextZipEntry(s, name);
         }
     }
@@ -306,7 +323,10 @@ public final class CompressingUtils {
     /// @throws IOException if the entry cannot be read
     /// @throws NullPointerException if the entry does not exist
     public static String readTextZipEntry(ZipArchiveReader zipFile, String name) throws IOException {
-        return IOUtils.readFullyAsString(zipFile.getInputStream(zipFile.getEntry(name)));
+        var entry = Objects.requireNonNull(zipFile.getEntry(name));
+        if (entry.getSize() < 0 || entry.getSize() > ArchiveLimits.METADATA_BYTES)
+            throw new IOException("Archive metadata exceeds its byte limit");
+        return new String(IOUtils.readFully(zipFile.getInputStream(entry), ArchiveLimits.METADATA_BYTES), StandardCharsets.UTF_8);
     }
 
 }

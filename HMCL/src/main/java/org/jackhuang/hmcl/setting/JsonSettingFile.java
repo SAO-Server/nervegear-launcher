@@ -29,6 +29,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -56,6 +57,9 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
     /// Creates a default settings object.
     private final Supplier<T> createDefault;
 
+    /// Optional protected storage used for the launcher's actual private account files.
+    private final @Nullable PrivateAccountFile privateStorage;
+
     /// Creates a detached JSON settings file helper.
     ///
     /// @param location the settings file location
@@ -69,6 +73,13 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
             Class<T> type,
             JsonSchema expectedSchema,
             Supplier<T> createDefault) {
+        this(location, displayName, type, expectedSchema, createDefault, null);
+    }
+
+    /// Creates a detached settings file, using explicit account protection when supplied.
+    JsonSettingFile(Path location, String displayName, Class<T> type, JsonSchema expectedSchema,
+                    Supplier<T> createDefault, @Nullable PrivateAccountFile privateStorage) {
+        this.privateStorage = privateStorage;
         this.location = Objects.requireNonNull(location);
         this.displayName = Objects.requireNonNull(displayName);
         this.type = Objects.requireNonNull(type);
@@ -82,9 +93,12 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
     /// @return the loaded settings object
     /// @throws IOException if reading the file fails
     LoadResult<T> load(@Nullable T migrated) throws IOException {
-        if (Files.exists(location)) {
+        if (privateStorage != null) privateStorage.secureBackups(location);
+        if (Files.exists(location, LinkOption.NOFOLLOW_LINKS)) {
             try {
-                JsonObject jsonObject = JsonUtils.fromJsonFile(location, JsonObject.class);
+                PrivateAccountFile.@Nullable Loaded protectedData = privateStorage != null ? privateStorage.load(location) : null;
+                @Nullable JsonObject jsonObject = protectedData != null ? protectedData.document()
+                        : JsonUtils.fromJsonFile(location, JsonObject.class);
                 if (jsonObject == null) {
                     LOG.warning(displayName + " are empty: " + location);
                     return result(createDefault.get(), true);
@@ -114,6 +128,9 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
                         if (!schemaResult.preserveSchema() && !expectedSchema.equals(deserialized.getSchema())) {
                             deserialized.setSchema(expectedSchema);
                         }
+
+                        if (privateStorage != null && protectedData != null && protectedData.legacyJson() != null)
+                            privateStorage.migrate(location, protectedData.legacyJson());
 
                         return result(deserialized, schemaResult.allowSave()
                                 ? SettingFileAccess.READ_WRITE
@@ -170,6 +187,14 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
     ///
     /// @param value the settings object to save
     void save(T value) {
+        if (privateStorage != null) {
+            try {
+                saveSync(value);
+            } catch (IOException failure) {
+                LOG.warning("Cannot save " + displayName, failure);
+            }
+            return;
+        }
         if (value.isBackupOnNextSave()) {
             value.setBackupOnNextSave(false);
             SettingFileUtils.backupInvalidConfig(location);
@@ -182,6 +207,12 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
     /// @param value the settings object to save
     /// @throws IOException if saving the file fails
     void saveSync(T value) throws IOException {
+        if (privateStorage != null) {
+            if (value.isBackupOnNextSave()) privateStorage.backup(location);
+            privateStorage.save(location, LauncherSettings.SETTINGS_GSON.toJson(value, type));
+            value.setBackupOnNextSave(false);
+            return;
+        }
         if (value.isBackupOnNextSave()) {
             value.setBackupOnNextSave(false);
             SettingFileUtils.backupInvalidConfig(location);
@@ -193,10 +224,10 @@ final class JsonSettingFile<T extends ObservableSetting & JsonSchemaSetting> {
     ///
     /// @param value the replacement settings object
     private void prepareOverwrite(T value) {
-        SettingFileUtils.backupInvalidConfig(location);
+        if (privateStorage == null) SettingFileUtils.backupInvalidConfig(location);
         value.setSchema(expectedSchema);
         value.setSavable(true);
-        value.setBackupOnNextSave(false);
+        value.setBackupOnNextSave(privateStorage != null);
     }
 
     /// Backs up the current file and overwrites it with the given value using the current schema.

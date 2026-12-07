@@ -149,9 +149,7 @@ public abstract class HttpRequest {
                 con = resolveConnection(con);
                 checkResponseCode(con);
 
-                return IOUtils.readFullyAsString("gzip".equals(con.getContentEncoding())
-                        ? IOUtils.wrapFromGZip(con.getInputStream())
-                        : con.getInputStream());
+                return NetworkUtils.readFullyAsString(con);
             }, retryTimes);
         }
     }

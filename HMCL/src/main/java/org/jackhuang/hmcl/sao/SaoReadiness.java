@@ -23,7 +23,7 @@ import org.jetbrains.annotations.NotNullByDefault;
 /// Whether Link Start can launch right now, and what the main button does when it cannot.
 ///
 /// James, 11 Nov 2026: "link start 是启动游戏，下载还是老实叫下载吧，linkstart前自动检查一下游戏版本". Not ready, the
-/// main button reads 「下载」 (or 「更新」 over an older installed pack) and only prepares; ready, it reads Link Start.
+/// main button offers download, update or source recovery; when ready, it reads Link Start.
 /// The check is cheap (versions, instance identity, Java 17, pack file presence and size); hashing stays in 下载/修复.
 ///
 /// @param kind   what the main button shows
@@ -42,6 +42,8 @@ public record SaoReadiness(Kind kind, String reason, Action action) {
         CHECKING,
         /// Nothing usable installed, or the game files are incomplete: 「下载」.
         DOWNLOAD,
+        /// A pack is installed, but its source ZIP must be supplied again: 「导入原整合包」.
+        IMPORT,
         /// An older pack version is installed: 「更新」.
         UPDATE,
         /// Link Start launches.
@@ -57,20 +59,21 @@ public record SaoReadiness(Kind kind, String reason, Action action) {
         /// A newer signed pack exists than any pack this launcher has: [SaoLauncherService#download()] opens the Quark
         /// link and watches Downloads for the zip (James, 11 Nov: "这样的话跳夸克链接").
         QUARK,
-        /// No pack and no Quark link known: the screen opens the 整合包 window.
+        /// Opens the 整合包 window to import an archive or follow its download link.
         PACK_WINDOW
     }
 
     /// Whether Link Start may launch.
     public boolean ready() { return kind == Kind.READY; }
 
-    /// Whether the main button shows before login (James, 11 Nov: "要啊"): only as 下载 / 更新, never as Link Start.
-    public boolean shownSignedOut() { return kind == Kind.DOWNLOAD || kind == Kind.UPDATE; }
+    /// Shows preparation and source recovery before login, keeping Link Start in the signed-in view.
+    public boolean shownSignedOut() { return kind == Kind.DOWNLOAD || kind == Kind.IMPORT || kind == Kind.UPDATE; }
 
     /// The main button's text.
     public String buttonText() {
         return switch (kind) {
             case DOWNLOAD -> "下载";
+            case IMPORT -> "导入原整合包";
             case UPDATE -> "更新";
             case CHECKING, READY -> "Link Start";
         };

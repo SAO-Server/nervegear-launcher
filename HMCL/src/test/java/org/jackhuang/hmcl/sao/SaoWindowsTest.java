@@ -171,7 +171,7 @@ class SaoWindowsTest {
 
     /// The response subscriber cancels oversized bodies before retaining their bytes.
     @Test void oversizedNewsCancelsAtTheBound() {
-        SaoOnlineData.NewsSubscriber subscriber = new SaoOnlineData.NewsSubscriber();
+        SaoHttpBody subscriber = new SaoHttpBody(SaoReleaseSignatures.MAX_NEWS_BYTES);
         AtomicBoolean cancelled = new AtomicBoolean();
         subscriber.onSubscribe(new Flow.Subscription() {
             /// The fixture supplies its chunks directly.
