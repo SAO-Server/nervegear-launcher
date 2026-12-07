@@ -48,7 +48,7 @@ final class SaoErrorPresentation {
     /// The operation name used for errors during log export.
     static final String LOG_EXPORT = "无法导出日志";
     /// Escalation for failures without a reliable diagnosis.
-    private static final String RETRY = "暂时无法确定原因。请重试，若问题持续，请导出日志并联系维护团队。";
+    private static final String RETRY = "暂时无法确定原因。请重试，若问题持续，请导出日志前往官方玩家 QQ 群（1104279677）反馈。";
 
     /// Short player-facing text and optional support details.
     @NotNullByDefault
@@ -115,12 +115,14 @@ final class SaoErrorPresentation {
             return new Message("磁盘可用空间不足", space + (exportingLogs
                     ? "请释放磁盘空间后重试。" : "请释放所需空间，或在设置中更换游戏位置后重试。"), details);
         }
-        if (contains(reason, "无法检查后台游戏进程", "cim 退出码", "cim退出码"))
+        if (contains(reason, "无法检查后台游戏进程", "后台游戏进程检查", "无法读取后台游戏进程", "系统进程查询", "cim 退出码", "cim退出码", "cim 查询超时", "无法读取 cim"))
             return new Message("无法确认后台游戏是否已退出", "请关闭游戏窗口，再重新打开启动器。", details);
         if (contains(reason, "游戏进程尚未结束", "游戏又在后台启动", "another sao launcher", "游戏仍在运行", "游戏运行中", "请先退出游戏", "占用它的程序"))
             return new Message("游戏文件仍在使用中", "请关闭游戏及其他启动器窗口，再试一次。", details);
         if (contains(reason, "原游戏位置不可用", "请先连接游戏所在磁盘", "找不到游戏位置", "找不到游戏目录"))
             return new Message("游戏位置不可用", "请重新连接游戏所在磁盘，或在设置中选择已有游戏数据的位置。", details);
+        if (contains(reason, "尚未准备就绪", "尚未 ready"))
+            return new Message("游戏目录尚未准备就绪", "请检查游戏文件是否完整，或重新导入官方完整整合包。", details);
         if (cause instanceof AccessDeniedException || contains(reason, "权限", "accessdeniedexception", "access is denied", "permission denied", "只读"))
             return new Message(headline, exportingLogs
                     ? "请确认日志保存位置可写后重试。" : "启动器无法访问所需文件。请检查文件夹的读写权限，或选择其他位置。", details);
@@ -137,7 +139,7 @@ final class SaoErrorPresentation {
             return new Message("需要更新启动器", "请下载最新版启动器并完成更新后重试。", details);
         if (contains(reason, "本地整合包仅支持离线单人"))
             return new Message("当前整合包仅支持离线单人", "如需进入正式服，请导入官方完整整合包。", details);
-        if (contains(reason, "不适合快速更新", "与测试补丁对应的官方整合包"))
+        if (contains(reason, "不适合快速更新", "与测试补丁对应的官方整合包", "先安装对应的官方完整整合包", "本地更新包不能变更"))
             return new Message("当前整合包无法应用此更新", "请下载安装对应版本的官方完整整合包。", details);
         if (contains(reason, "官方完整包", "完整整合包", "完整模组包", "整合包尚未安装", "未安装整合包", "整合包未安装"))
             return new Message("需要安装对应版本的完整整合包", "请下载并导入官方完整整合包。", details);
@@ -175,8 +177,24 @@ final class SaoErrorPresentation {
             return new Message(headline, "无法连接服务。请检查网络，稍后重试。", details);
         if (cause instanceof NoSuchFileException || contains(reason, "nosuchfileexception", "找不到指定的文件"))
             return new Message(headline, "所需文件已移动或无法找到。请重新选择文件或游戏位置。", details);
-        if (contains(reason, "名字须为", "昵称限"))
-            return new Message("角色名称格式无效", "请使用 3 至 16 位英文字母、数字或下划线。", details);
+        if (contains(reason, "游戏内存须设置在 2048 mib", "memory must be between"))
+            return new Message("游戏内存设置无效", "请将游戏内存设置在 2048 MiB 与系统可用物理内存之间。", details);
+        if (contains(reason, "联机房间邀请码格式无效", "invalid room code"))
+            return new Message("联机房间邀请码无效", "请检查邀请码是否完整复制且不含空格后重试。", details);
+        if (contains(reason, "并发下载线程数须", "parallel downloads must be"))
+            return new Message("下载线程数设置无效", "请将并发下载线程数设置在 1 到 256 之间。", details);
+        if (contains(reason, "游戏窗口分辨率须在", "invalid game window size"))
+            return new Message("游戏窗口分辨率无效", "请将游戏窗口分辨率设置在 320×240 至 16384×16384 之间。", details);
+        if (contains(reason, "jvm 启动参数格式无效", "invalid jvm arguments"))
+            return new Message("JVM 启动参数无效", "请检查参数格式及长度后重试。", details);
+        if (contains(reason, "启动器偏好设置参数无效", "invalid preference"))
+            return new Message("启动器偏好设置无效", "请检查设置项后重试。", details);
+        if (contains(reason, "无法打开系统文件管理器", "system file handler failed"))
+            return new Message("无法打开系统文件夹", "请手动前往对应目录查看。", details);
+        if (contains(reason, "打开文件操作已中断", "opening file interrupted"))
+            return new Message("打开文件操作已中断", "请重新点击打开。", details);
+        if (contains(reason, "名字须为", "昵称限", "昵称须为"))
+            return new Message("游戏昵称格式无效", "请使用 3 至 16 位英文字母、数字或下划线。", details);
         if (contains(reason, "已取消", "用户取消", "cancellationexception"))
             return new Message("操作已取消", "", details);
         if (headline.equals("操作未完成")) {

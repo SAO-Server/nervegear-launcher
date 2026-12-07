@@ -1009,7 +1009,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     @Override public void setMemoryMiB(int mib) {
         // Same bound as the settings slider (total memory), so a value the slider shows is never silently refused.
         long maximum = Math.max(4096, systemMemoryMiB());
-        if (mib < 2048 || mib > maximum) { windowFailure("内存设置失败", new IOException("Memory must be between 2048 MiB and available system memory")); return; }
+        if (mib < 2048 || mib > maximum) { windowFailure("内存设置失败", new IOException("游戏内存须设置在 2048 MiB 与系统可用物理内存之间，请重新调整。")); return; }
         saveSetting("memoryMiB", mib);
     }
 
@@ -1143,7 +1143,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
                 Path target = selected.toAbsolutePath().normalize();
                 if (target.equals(old) && SaoGameLocation.owned(target)) {
                     bindGameRoot(target); source = maintenance.readAcceptedSource();
-                    if (source == null || !computeReadiness().ready()) throw new IOException("这个游戏目录尚未 READY，请检查游戏文件");
+                    if (source == null || !computeReadiness().ready()) throw new IOException("该游戏目录尚未准备就绪，请检查游戏文件是否完整。");
                     refreshLocalNow(); refreshJavaNow(); maintenance.refreshState();
                     publish(() -> result.complete(null)); return;
                 }
@@ -1180,7 +1180,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
                     }
                 };
                 if (adopt) {
-                    try { pointer.select(target); if (!pointer.ready()) throw new IOException("这个游戏目录尚未 READY，已保留原位置"); }
+                    try { pointer.select(target); if (!pointer.ready()) throw new IOException("该游戏目录尚未准备就绪，已保留原游戏位置。"); }
                     catch (Exception failure) { pointer.select(old); source = oldSource; throw failure; }
                     // Adopting independent data never deletes the original player's installation.
                 } else {
@@ -1404,7 +1404,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     /// {@inheritDoc}
     @Override public void joinRoom(String code) {
         if (code.isBlank() || code.length() > 256 || code.chars().anyMatch(Character::isWhitespace)) {
-            windowFailure("加入房间失败", new IOException("Invalid room code")); return;
+            windowFailure("加入房间失败", new IOException("联机房间邀请码格式无效，请检查是否完整复制且不含空格后重试。")); return;
         }
         startRoom(code);
     }
@@ -1532,7 +1532,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
 
     /// {@inheritDoc}
     @Override public void setDownloadThreads(int threads) {
-        if (threads < 1 || threads > 256) { windowFailure("下载设置失败", new IOException("Parallel downloads must be between 1 and 256")); return; }
+        if (threads < 1 || threads > 256) { windowFailure("下载设置失败", new IOException("并发下载线程数须设置在 1 到 256 之间，请重新调整。")); return; }
         saveSetting("downloadThreads", threads);
         publish(() -> org.jackhuang.hmcl.task.FetchTask.setDownloadExecutorConcurrency(threads));
     }
@@ -1563,7 +1563,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     /// {@inheritDoc}
     @Override public void setGameWindow(SaoData.GameWindow window) {
         if (window.width() < 320 || window.width() > 16384 || window.height() < 240 || window.height() > 16384) {
-            windowFailure("窗口设置失败", new IOException("Invalid game window size")); return;
+            windowFailure("窗口设置失败", new IOException("游戏窗口分辨率须在 320×240 至 16384×16384 之间，请重新输入。")); return;
         }
         saveSetting("window", "[" + window.width() + "," + window.height() + "," + window.fullscreen() + "]");
     }
@@ -1573,7 +1573,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
 
     /// {@inheritDoc}
     @Override public void setJvmArgs(String args) {
-        if (args.length() > 32768 || args.indexOf('\0') >= 0) { windowFailure("JVM 设置失败", new IOException("Invalid JVM arguments")); return; }
+        if (args.length() > 32768 || args.indexOf('\0') >= 0) { windowFailure("JVM 设置失败", new IOException("JVM 启动参数格式无效或过长，请检查输入内容。")); return; }
         saveSetting("jvmArgs", args);
     }
 
@@ -1583,7 +1583,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     /// {@inheritDoc}
     @Override public void setPreference(String key, String value) {
         if (!key.matches("[a-zA-Z0-9_.-]{1,80}") || value.length() > 4096) {
-            windowFailure("保存偏好失败", new IOException("Invalid preference")); return;
+            windowFailure("保存偏好失败", new IOException("启动器偏好设置参数无效，请检查后重试。")); return;
         }
         saveSetting("preference." + key, value);
     }
@@ -1807,8 +1807,8 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
         try {
             Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             // Some desktop handlers remain attached to the viewer. Do not block pack work or close that app.
-            if (process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() != 0) throw new IOException("System file handler failed");
-        } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("Opening file interrupted", interrupted); }
+            if (process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() != 0) throw new IOException("无法打开系统文件管理器，请手动前往对应目录。");
+        } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("打开文件操作已中断，请重试。", interrupted); }
     }
 
     /// Reports a window error without pretending that an installed pack has become broken.

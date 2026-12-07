@@ -280,7 +280,7 @@ public final class SaoHelmetPage extends StackPane {
                     && (problem.getText().startsWith("正在连接") || problem.getText().startsWith("正在用 Microsoft"))) problem.setText("");
         }));
         org.jackhuang.hmcl.sao.SaoMicrosoftFlow.setPresenter((start, cancel) ->
-                openApp(new SaoApps.App(SVG.PERSON, "微软正版登录",
+                openApp(new SaoApps.App(SVG.PERSON, "Microsoft 正版登录",
                         (s, close) -> SaoMicrosoftApp.make(start, close, cancel)), null));
         // The head follows the mouse (James, 14 Nov), measured from the page centre, -0.5..0.5 on each axis; drags
         // (window, character) count too, so the view never jumps when a drag ends.
@@ -1774,7 +1774,7 @@ public final class SaoHelmetPage extends StackPane {
 
     /// Opens the 微软正版登录 window on a sign-in (the Microsoft presenter and the screenshot tools).
     void openMicrosoft(java.util.function.Supplier<org.jackhuang.hmcl.sao.SaoMicrosoftFlow> start) {
-        openApp(new SaoApps.App(SVG.PERSON, "微软正版登录", (s, c) -> SaoMicrosoftApp.make(start, c)), null);
+        openApp(new SaoApps.App(SVG.PERSON, "Microsoft 正版登录", (s, c) -> SaoMicrosoftApp.make(start, c)), null);
     }
 
     /// Opens the server's other nodes (the screenshot tool).

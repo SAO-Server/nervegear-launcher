@@ -225,14 +225,14 @@ final class SaoGameProcesses {
         try {
             // Cold CIM startup can exceed ten seconds on Windows on ARM and busy disks.
             byte @Unmodifiable [] bytes = output.get(30, TimeUnit.SECONDS);
-            if (bytes.length > 1048576) throw new IOException("CIM 响应超出上限");
-            if (!query.waitFor(2, TimeUnit.SECONDS)) throw new IOException("CIM 未正常退出");
-            if (query.exitValue() != 0) throw new IOException("CIM 退出码 " + query.exitValue());
+            if (bytes.length > 1048576) throw new IOException("后台游戏进程信息过长，请手动关闭游戏窗口后重试");
+            if (!query.waitFor(2, TimeUnit.SECONDS)) throw new IOException("后台游戏进程检查未能正常退出，请手动关闭游戏窗口后重试");
+            if (query.exitValue() != 0) throw new IOException("系统进程查询失败（错误码 " + query.exitValue() + "），请手动关闭游戏窗口后重试");
             return decodeWindows(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
         } catch (java.util.concurrent.TimeoutException failure) {
-            throw new IOException("CIM 查询超时", failure);
+            throw new IOException("后台游戏进程检查超时，请手动关闭游戏窗口后重试", failure);
         } catch (java.util.concurrent.ExecutionException failure) {
-            throw new IOException("无法读取 CIM 输出", failure);
+            throw new IOException("无法读取后台游戏进程信息，请手动关闭游戏窗口后重试", failure);
         } finally { if (query.isAlive()) query.destroyForcibly(); query.getInputStream().close(); }
     }
 

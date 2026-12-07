@@ -138,7 +138,7 @@ final class SaoPackApp {
                     javafx.scene.control.ButtonType remove = new javafx.scene.control.ButtonType("删除解压副本", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
                     javafx.scene.control.ButtonType keep = new javafx.scene.control.ButtonType("保留", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
                     javafx.scene.control.Alert prompt = SaoDialogs.style(new javafx.scene.control.Alert(
-                            javafx.scene.control.Alert.AlertType.CONFIRMATION, "安装已完成。删除离线包的解压副本以释放空间？下载的原始 ZIP 会保留。", remove, keep));
+                            javafx.scene.control.Alert.AlertType.CONFIRMATION, "安装已完成。删除离线包的解压副本以释放空间？下载的原始整合包会保留。", remove, keep));
                     prompt.setTitle("离线包安装完成");
                     prompt.showAndWait().filter(remove::equals).ifPresent(answer -> s.deleteOfflineBundleCopies());
                 }
@@ -182,7 +182,7 @@ final class SaoPackApp {
 
         // The drop target; the whole page takes drops too.
         Text dropText = ink("拖入文件", 15);
-        Text dropSub = dim(pack ? ".zip" : ".jar · .zip", 12);
+        Text dropSub = dim(pack ? ".mrpack · .zip" : ".jar · .zip", 12);
         VBox dropWords = new VBox(4, icon(SVG.FILE_OPEN, 28), dropText, dropSub);
         dropWords.setAlignment(Pos.CENTER);
         StackPane drop = new StackPane(dropWords);
@@ -236,7 +236,7 @@ final class SaoPackApp {
         pick.setOnAction(e -> {
             FileChooser c = new FileChooser();
             c.setTitle("选择文件");
-            c.getExtensionFilters().add(pack ? new FileChooser.ExtensionFilter("整合包", "*.zip")
+            c.getExtensionFilters().add(pack ? new FileChooser.ExtensionFilter("整合包", "*.mrpack", "*.zip")
                     : new FileChooser.ExtensionFilter("启动器", "*.jar", "*.zip"));
             @Nullable List<File> chosen = c.showOpenMultipleDialog(win.getScene() != null ? win.getScene().getWindow() : null);
             if (chosen != null) accept(s, chosen.stream().map(File::toPath).toList());

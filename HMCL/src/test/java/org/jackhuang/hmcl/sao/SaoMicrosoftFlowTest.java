@@ -171,7 +171,7 @@ class SaoMicrosoftFlowTest {
 
     /// Known provider failures map to fixed Chinese messages; arbitrary secrets never reach the state.
     @Test void safeErrorMapping() {
-        assertEquals("Microsoft 登录配置有误。请联系管理员。", SaoMicrosoftFlows.error(new ServerDisconnectException(
+        assertEquals("Microsoft 登录配置有误。请前往官方玩家 QQ 群（1104279677）联系管理员。", SaoMicrosoftFlows.error(new ServerDisconnectException(
                 new RemoteAuthenticationException("invalid_request", "redirect_uri SECRET", ""))));
         assertEquals("此账号还没有 Minecraft Java 版游戏档案。请在 Minecraft 官网创建后重试。",
                 SaoMicrosoftFlows.error(new MicrosoftService.MinecraftJavaEditionProfileNotFoundException()));

@@ -112,8 +112,8 @@ final class SaoMicrosoftFlows {
         @Nullable Throwable cause = failure;
         for (int depth = 0; cause != null && depth < 12; depth++, cause = cause.getCause()) {
             String text = String.valueOf(cause.getMessage()).toLowerCase(Locale.ROOT);
-            if (text.contains("invalid_request") && text.contains("redirect_uri")) return "Microsoft 登录配置有误。请联系管理员。";
-            if (cause instanceof OAuthServer.MicrosoftAuthenticationNotSupportedException) return "此版本的启动器未配置 Microsoft 登录。请联系管理员。";
+            if (text.contains("invalid_request") && text.contains("redirect_uri")) return "Microsoft 登录配置有误。请前往官方玩家 QQ 群（1104279677）联系管理员。";
+            if (cause instanceof OAuthServer.MicrosoftAuthenticationNotSupportedException) return "此版本的启动器未配置 Microsoft 登录。请前往官方玩家 QQ 群（1104279677）联系管理员。";
             if (cause instanceof MicrosoftService.MinecraftJavaEditionLicenseNotFoundException)
                 return "此 Microsoft 账号没有 Minecraft Java 版使用资格。请换用拥有 Java 版的账号。";
             if (cause instanceof MicrosoftService.MinecraftJavaEditionProfileNotFoundException || cause instanceof NoCharacterException)

@@ -259,7 +259,7 @@ class SaoMicrosoftFastTest {
     }
 
     /// An account with no ACTIVE custom skin cannot change server cosmetics.
-    @Test void manualSyncNoCustomSkin() throws Exception { manualFailure("noMicrosoftSkin", "这个微软账号没有自定义皮肤"); }
+    @Test void manualSyncNoCustomSkin() throws Exception { manualFailure("noMicrosoftSkin", "当前 Microsoft 正版账号没有自定义皮肤"); }
 
     /// Server cooldown races retain the account client's friendly Chinese mapping.
     @Test void manualSyncCooldownRace() throws Exception { manualFailure("textureRefreshLimited", "操作太频繁，请 2 分钟后再试"); }

@@ -143,7 +143,7 @@ final class SaoAccountApp {
             // James, 7 Nov: "在这里也来个绑定正版账号，这样直接登录微软也可以等于登录sao".
             Button premium = button("绑定正版账号");
             premium.setOnAction(e -> withMicrosoft(() -> call(premium, problem, s::oathPremiumLogin, close)));
-            Text premiumWhy = dim("拥有微软正版可以直接登录", 11);
+            Text premiumWhy = dim("拥有 Microsoft 正版账号可以直接登录", 11);
             premiumWhy.setWrappingWidth(230);
             VBox below = new VBox(8, link("已有账号？去登录", close), rule(), premium, premiumWhy);
             return page(SVG.PERSON, "创建 ARGUS ID", "", form, below);
@@ -252,7 +252,7 @@ final class SaoAccountApp {
                 }, p);
             });
             VBox form = form(
-                    key("用户名"), new HBox(8, name, send),
+                    key("游戏昵称"), new HBox(8, name, send),
                     second,
                     problem, footer(go));
             HBox.setHgrow(name, Priority.ALWAYS);

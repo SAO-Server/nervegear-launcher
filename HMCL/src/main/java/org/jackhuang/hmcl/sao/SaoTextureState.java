@@ -58,7 +58,7 @@ public record SaoTextureState(boolean linked,String skinSource,String capeSource
 
     /// Concise game-style synchronization label, independent of arbitrary server diagnostics.
     public String statusLabel() {
-        if (!linked) return "未绑定微软账号";
+        if (!linked) return "未绑定 Microsoft 正版账号";
         return switch (status) {
             case "synced" -> "已同步";
             case "failed" -> "同步失败";

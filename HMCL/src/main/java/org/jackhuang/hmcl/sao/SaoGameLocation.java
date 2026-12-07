@@ -260,7 +260,7 @@ public final class SaoGameLocation {
         boolean selected = false;
         try {
             selected = true; pointer.select(target);
-            if (!pointer.ready()) throw new IOException("新位置游戏尚未 READY，已回到原位置；两份数据都保留");
+            if (!pointer.ready()) throw new IOException("新位置游戏尚未准备就绪，已回到原位置；两份数据均已保留。");
         } catch (Exception failure) {
             if (selected) try { pointer.select(old); } catch (Exception rollback) { failure.addSuppressed(rollback); }
             throw failure;
