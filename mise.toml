@@ -1,0 +1,17 @@
+[tools]
+java = "17.0.21"
+
+[tasks.check]
+description = "Run Checkstyle, translation checks, and compile main/test Java sources"
+run = "sh ./gradlew checkstyle checkTranslations compileTestJava --no-daemon --console=plain"
+run_windows = "gradlew.bat checkstyle checkTranslations compileTestJava --no-daemon --console=plain"
+
+[tasks.test]
+description = "Run JUnit tests (requires JavaFX toolkit / xvfb-run and symlink support)"
+run = "sh ./gradlew test --no-daemon --console=plain"
+run_windows = "gradlew.bat test --no-daemon --console=plain"
+
+[tasks.build]
+description = "Build NerveGear-Launcher JAR and native wrappers"
+run = "sh ./gradlew build --no-daemon --console=plain"
+run_windows = "gradlew.bat build --no-daemon --console=plain"
