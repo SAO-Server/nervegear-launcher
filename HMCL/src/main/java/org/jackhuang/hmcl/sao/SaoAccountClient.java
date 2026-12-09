@@ -221,7 +221,7 @@ final class SaoAccountClient {
     void mojangJoin(URI target, JsonObject proof) throws SaoAccountException {
         URI checked = checkedRoot(target.toString());
         if (!literalLoopback(checked.getHost()) && !target.equals(originalMojangJoin()))
-            throw new SaoAccountException("Minecraft 正版验证地址无效。请联系管理员。", "invalidProofEndpoint");
+            throw new SaoAccountException("正版验证地址无效，请加 QQ 群 1104279677 反馈。", "invalidProofEndpoint");
         byte[] bytes = proof.toString().getBytes(StandardCharsets.UTF_8);
         try { request(target, "POST", bytes, "application/json; charset=utf-8", null); }
         finally { Arrays.fill(bytes, (byte) 0); }
@@ -339,7 +339,7 @@ final class SaoAccountClient {
             case "powExpired" -> new SaoAccountException("账号操作的安全验证已过期。请重新提交。", code);
             case "powReplayed" -> new SaoAccountException("账号操作的安全验证已被使用。请重新提交。", code);
             case "wrongPassword" -> new SaoAccountException("密码不正确。请检查后重新输入。", code);
-            case "premiumUnlinked" -> new SaoAccountException("未绑定微软账号", code);
+            case "premiumUnlinked" -> new SaoAccountException("未绑定 Microsoft 正版账号", code);
             case "textureChoice" -> new SaoAccountException("选中的皮肤或披风来源不可用。请重新选择。", code);
             case "textureSyncBusy" -> new SaoAccountException("皮肤正在同步。请稍等片刻再试。", code);
             case "playerMissing" -> new SaoAccountException("没有找到这位玩家", "playerMissing");
@@ -372,8 +372,8 @@ final class SaoAccountClient {
             case "invalidNonce" -> new SaoAccountException("消息凭证无效，请重试", "invalidNonce");
             case "invalidCursor" -> new SaoAccountException("消息同步位置无效，请重新登录", "invalidCursor");
             case "invalidDevice" -> new SaoAccountException("设备信息无效，请重新登录", "invalidDevice");
-            case "devicesFull" -> new SaoAccountException("此账号的聊天设备已达上限。请联系管理员。", "devicesFull");
-            case "socialCapacity" -> new SaoAccountException("聊天空间已满，请联系管理员", "socialCapacity");
+            case "devicesFull" -> new SaoAccountException("聊天设备已达上限，请加 QQ 群 1104279677 咨询。", "devicesFull");
+            case "socialCapacity" -> new SaoAccountException("聊天空间已满，请加 QQ 群 1104279677 联系管理。", "socialCapacity");
             case "socialInput" -> new SaoAccountException("聊天请求格式不正确。请检查填写的内容后重试。", "socialInput");
             case "socialEndpoint" -> new SaoAccountException("请更新启动器后使用聊天", "socialEndpoint");
             case "socialMethod" -> new SaoAccountException("聊天服务无法执行这个操作。请重新打开会话再试。", "socialMethod");
@@ -387,8 +387,8 @@ final class SaoAccountClient {
             case "useRename" -> new SaoAccountException("请更新启动器后修改昵称", "useRename");
             case "invalidPremiumProof" -> new SaoAccountException("Microsoft 登录验证未通过。请重新登录 Microsoft 后再试。", "invalidPremiumProof");
             case "premiumLinked" -> new SaoAccountException("此 Microsoft 账号已绑定其他 ARGUS ID。请用该 ID 登录。", "premiumLinked");
-            case "launchRequired" -> new SaoAccountException("请从启动器 Link Start 进入", "launchRequired");
-            case "invalidTicket" -> new SaoAccountException("当前进服凭证无效。请从启动器重新点击 Link Start。", "invalidTicket");
+            case "launchRequired" -> new SaoAccountException("请从启动器点击「Link Start」进入游戏", "launchRequired");
+            case "invalidTicket" -> new SaoAccountException("当前进服凭证无效，请返回启动器重新点击「Link Start」。", "invalidTicket");
             default -> null;
         };
         if (known != null) return known;
@@ -403,18 +403,18 @@ final class SaoAccountClient {
                     "invalidCode");
             case "Name reserved." -> new SaoAccountException("这个名字暂不可用", "reservedName");
             case "Destination already registered." -> new SaoAccountException("这个名字已被注册", "nameTaken");
-            case "Console approval required for account move." -> new SaoAccountException("账号迁移需要管理员处理", "approvalRequired");
+            case "Console approval required for account move." -> new SaoAccountException("账号迁移请加 QQ 群 1104279677 联系管理员。", "approvalRequired");
             // This response can mean any of the submitted fields were rejected.
             case "Invalid request." -> new SaoAccountException("账号服务未接受填写的内容。请检查表单后重新提交。", "badRequest");
             default -> status == 401 || status == 403 ? rejectedCredentials(route)
-                    : new SaoAccountException("账号服务未能完成本次请求。请重试，如果仍失败请导出日志。", "badRequest");
+                    : new SaoAccountException("请求失败，请重试或加 QQ 群 1104279677 反馈。", "badRequest");
         };
     }
 
     /// Explains an unrecognized authentication rejection using only the known operation.
     private static SaoAccountException rejectedCredentials(String route) {
         String message;
-        if (route.endsWith("/sao/register")) message = "注册请求被拒绝。请确认此昵称可用，或联系管理员。";
+        if (route.endsWith("/sao/register")) message = "注册被拒，请换昵称或加 QQ 群 1104279677 联系管理。";
         else if (route.endsWith("/sao/login")) message = "账号或密码未通过验证。请检查登录信息后重试。";
         else if (route.endsWith("/sao/password")) message = "密码修改未通过验证。请检查当前密码后重试。";
         else message = "账号授权未通过验证。请重新登录后重试。";

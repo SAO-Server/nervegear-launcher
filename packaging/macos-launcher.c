@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
         /* Bootstrap already fixed storage/update options and selected the JAR. */
         for (int i = 2; i < argc; i++) arguments[argument_count++] = argv[i];
     } else {
-        arguments[argument_count++] = "--add-modules=javafx.controls,jdk.zipfs,jdk.crypto.ec,jdk.localedata";
+        arguments[argument_count++] = "--add-modules=javafx.controls,jdk.zipfs,jdk.crypto.ec,jdk.localedata,jdk.net";
         arguments[argument_count++] = "-Xdock:name=NerveGear启动器";
         if (argc == 3 && !strcmp(argv[1], "--sao-runtime-probe")) {
             /* Explicit diagnostic entry point: no bootstrap, toolkit or user data. */

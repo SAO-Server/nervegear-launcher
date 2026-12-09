@@ -124,7 +124,8 @@ final class SaoPackMaintenance {
 
     /// Commits only the complete ordered chain of verified snapshots, then records the accepted source.
     private void applyVerifiedQuick(SaoDropSession session) throws Exception {
-        SaoPackArchive complete = owner.installer.applyQuick(session.ready(), owner.source, owner.root.resolve("pack-cache"), owner.extras::checkInstallCapacity);
+        SaoPackArchive complete = owner.game.withLocalMods(true, () ->
+                owner.installer.applyQuick(session.ready(), owner.source, owner.root.resolve("pack-cache"), owner.extras::checkInstallCapacity));
         acceptSource(complete);
         session.close();
         owner.dropSession = null;
@@ -140,7 +141,7 @@ final class SaoPackMaintenance {
         boolean incomplete = previous != null && !newer && !SaoReadinessCheck.filesPresent(previous, owner.game.instanceDir());
         if (newer) owner.extras.checkInstallCapacity();
         owner.steps.ensureInstalled(false);
-        if (newer || incomplete) owner.installer.apply(pack, incomplete);
+        if (newer || incomplete) applyActive(pack, incomplete);
         owner.files.enforceRequiredResources();
     }
 
@@ -185,6 +186,11 @@ final class SaoPackMaintenance {
         owner.watchPackDownload();
     }
 
+    /// Installs the active snapshot without enabling supplemental drops for local or beta packs.
+    void applyActive(SaoPackArchive pack, boolean repair) throws Exception {
+        owner.game.withLocalMods(!localPack(pack) && !betaPatchedPack(), () -> owner.installer.apply(pack, repair));
+    }
+
     /// Recomputes readiness on the worker after the signed release changed.
     void refreshReadinessLater() {
         if (owner.closed.get() || owner.worker.isShutdown()) return;
@@ -202,7 +208,7 @@ final class SaoPackMaintenance {
             SaoPackArchive pack = owner.requireSource();
             owner.extras.checkInstallCapacity();
             owner.steps.ensureInstalled(true);
-            owner.installer.apply(pack, true);
+            applyActive(pack, true);
             owner.files.enforceRequiredResources();
             refreshState();
         }));
@@ -225,7 +231,8 @@ final class SaoPackMaintenance {
             owner.extras.checkInstallCapacity(cached);
             owner.steps.ensureInstalled(false);
             // Re-dropping a verified archive at the installed version repairs managed files.
-            owner.installer.applyCachedFull(cached, !localPack(cached) && comparison == 0);
+            boolean official = !localPack(cached);
+            owner.game.withLocalMods(official, () -> owner.installer.applyCachedFull(cached, official && comparison == 0));
         } catch (Exception | Error failure) {
             try {
                 @Nullable SaoPackArchive current = owner.source;
@@ -311,7 +318,7 @@ final class SaoPackMaintenance {
     /// Installs a manually dropped Beta patch through the same verified-base transaction as official updates.
     private void applyBetaQuick(Path path, long size) throws Exception {
         SaoPackArchive base = owner.requireSource();
-        if (localPack()) throw new IOException("请先安装与测试补丁对应的官方整合包");
+        if (localPack()) throw new IOException("请先安装对应的官方完整整合包，再应用本地更新包。");
         Path cache = SaoPackFiles.resolve(owner.root, "pack-cache");
         Path snapshot = SaoUpdates.snapshot(path, size, SaoUpdates.sha256(path), cache);
         try {
@@ -319,8 +326,9 @@ final class SaoPackMaintenance {
             SaoPackManifest next = SaoQuickUpdate.open(snapshot).after();
             if (!current.server().equals(next.server()) || !current.serverNodes().equals(next.serverNodes())
                     || !current.accountApi().equals(next.accountApi()) || !current.newsUrl().equals(next.newsUrl()))
-                throw new IOException("测试补丁不能变更正式服、账号或公告地址");
-            SaoPackArchive patched = owner.installer.applyQuick(List.of(snapshot), base, cache, owner.extras::checkInstallCapacity);
+                throw new IOException("本地更新包不能变更官方服务器、账号服务或公告地址。");
+            SaoPackArchive patched = owner.game.withLocalMods(false, () ->
+                    owner.installer.applyQuick(List.of(snapshot), base, cache, owner.extras::checkInstallCapacity));
             owner.settings.put("betaPackArchive", patched.zip().getFileName().toString());
             acceptSource(patched);
             @Nullable SaoDropSession previous = owner.dropSession;

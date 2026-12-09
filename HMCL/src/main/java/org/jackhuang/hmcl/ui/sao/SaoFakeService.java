@@ -877,7 +877,7 @@ public final class SaoFakeService implements SaoLauncherService {
     /// Mirrors source selection and the production unlinked rejection for frontend state testing.
     private CompletableFuture<Void> chooseAppearance(@Nullable String skinSource, @Nullable String capeSource) {
         SaoTextureState old = inherited.get();
-        if (!old.linked()) return CompletableFuture.failedFuture(new SaoAccountException("未绑定微软账号", "premiumUnlinked"));
+        if (!old.linked()) return CompletableFuture.failedFuture(new SaoAccountException("未绑定 Microsoft 正版账号", "premiumUnlinked"));
         String selectedSkin = skinSource == null ? old.skinSource() : skinSource;
         String selectedCape = capeSource == null ? old.capeSource() : capeSource;
         try { inherited.set(new SaoTextureState(true, selectedSkin, selectedCape, selectedSkin, selectedCape, appearanceSamples, old.lastRefresh(), old.refreshAfter(), old.status())); }
@@ -906,7 +906,7 @@ public final class SaoFakeService implements SaoLauncherService {
     /// Completes a local refresh immediately and mirrors the server's five-minute manual cooldown.
     @Override public CompletableFuture<Void> refreshInheritedTextures() {
         SaoTextureState old = inherited.get();
-        if (!old.linked()) return CompletableFuture.failedFuture(new SaoAccountException("未绑定微软账号", "premiumUnlinked"));
+        if (!old.linked()) return CompletableFuture.failedFuture(new SaoAccountException("未绑定 Microsoft 正版账号", "premiumUnlinked"));
         long now = System.currentTimeMillis(), wait = Math.max(0, (appearanceRefreshed + 300000 - now + 999) / 1000);
         if (wait > 0) return CompletableFuture.failedFuture(new SaoAccountException("操作太频繁，请 " + Math.max(1, (wait + 59) / 60) + " 分钟后再试", "textureRefreshLimited"));
         appearanceRefreshed = now;

@@ -332,7 +332,7 @@ final class SaoOathAccounts implements AutoCloseable {
             SaoMicrosoftSkin.@Nullable Skin fetched;
             try { fetched = premium.skin(microsoft); }
             catch (java.io.IOException offline) { throw new SaoAccountException("网络连接失败，请联网后重试", "network"); }
-            if (fetched == null) throw new SaoAccountException("这个微软账号没有自定义皮肤", "noMicrosoftSkin");
+            if (fetched == null) throw new SaoAccountException("当前 Microsoft 正版账号没有自定义皮肤", "noMicrosoftSkin");
             publishMicrosoftSkin(microsoft, fetched, expected, false);
             SaoTextureState fresh = client.inheritedTextures(active.root(), active.access());
             checkGeneration(expected);

@@ -794,7 +794,7 @@ final class SaoApps {
             noShaders.setDisable(true);
             s.setShader(null).whenComplete((v, err) -> javafx.application.Platform.runLater(() -> {
                 noShaders.setDisable(false);
-                if (err == null) ok.accept("光影已关，按 Link Start 再进一次");
+                if (err == null) ok.accept("光影已关，请点击「Link Start」再试一次");
                 else bad.accept(err);
             }));
         });
@@ -804,7 +804,7 @@ final class SaoApps {
             discrete.setDisable(true);
             s.preferDiscreteGpu().whenComplete((v, err) -> javafx.application.Platform.runLater(() -> {
                 discrete.setDisable(false);
-                if (err == null) ok.accept("已让游戏用独立显卡，按 Link Start 再进一次");
+                if (err == null) ok.accept("已让游戏使用独立显卡，请点击「Link Start」再试一次");
                 else bad.accept(err);
             }));
         });

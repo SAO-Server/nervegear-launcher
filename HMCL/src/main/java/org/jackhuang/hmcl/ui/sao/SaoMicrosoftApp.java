@@ -79,7 +79,7 @@ final class SaoMicrosoftApp {
         StackPane body = new StackPane();
         VBox.setVgrow(body, Priority.ALWAYS);
         View v = new View(start, body, close, cancel);
-        SaoFloatWindow w = new SaoFloatWindow("微软正版登录", SaoApps.W, SaoApps.H, v::closeByUser).add(body);
+        SaoFloatWindow w = new SaoFloatWindow("Microsoft 正版登录", SaoApps.W, SaoApps.H, v::closeByUser).add(body);
         v.begin();
         return w;
     }
@@ -137,7 +137,7 @@ final class SaoMicrosoftApp {
             };
             Text why = dim("没有正版也能玩：关掉这个窗口，用 ARGUS ID 登录", 11);
             why.setWrappingWidth(230);
-            Node page = SaoAccountApp.page(SVG.PERSON, "微软正版登录", "用买了 Minecraft 的微软账号直接登录", right, why);
+            Node page = SaoAccountApp.page(SVG.PERSON, "Microsoft 正版登录", "用拥有 Minecraft Java 版的 Microsoft 正版账号直接登录", right, why);
             body.getChildren().setAll(page);
             // A new state comes in on the right; a new step of the same state (正在验证 → 正在保存) just changes.
             if (s.kind() != shownKind) SaoMotion.enter(right);
@@ -154,7 +154,7 @@ final class SaoMicrosoftApp {
         private Node browser(SaoMicrosoftFlow f, State s) {
             Text head = ink("已在浏览器打开登录页", 18);
             SaoUiKit.font(head, 18, true);
-            Text how = dim("在浏览器里登录微软账号，登录完会自动回到这里", 12.5);
+            Text how = dim("在浏览器里登录 Microsoft 正版账号，登录完会自动回到这里", 12.5);
             how.setWrappingWidth(330);
             Button again = accent("重新打开");
             again.setOnAction(e -> f.openBrowser());
