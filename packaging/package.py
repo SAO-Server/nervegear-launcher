@@ -403,9 +403,13 @@ def release_version(jar):
     import re
     with zipfile.ZipFile(jar) as archive:
         props = archive.read("assets/hmcl.properties").decode("utf-8")
+        manifest = archive.read("META-INF/MANIFEST.MF").decode("utf-8")
     match = re.search(r"^hmcl.version=([0-9]+(?:\.[0-9]+){1,3})$", props, re.MULTILINE)
     if not match:
         raise RuntimeError("JAR has no supported release version")
+    declared = re.search(r"^Implementation-Version: ([^\r\n]+)$", manifest.replace("\r\n", "\n"), re.MULTILINE)
+    if not declared or declared.group(1) != match.group(1):
+        raise RuntimeError("JAR manifest and launcher version disagree")
     return match.group(1)
 
 
@@ -418,6 +422,7 @@ def main():
     parser.add_argument("--keep-work", action="store_true", help="Keep the intermediate work folder (about 240 MB) after a successful build")
     parser.add_argument("--pack", type=Path, default=Path.home() / "Downloads/SAO OATH0.8.zip")
     parser.add_argument("--baseline", type=Path, default=Path.home() / "Developer/sao-launcher-runs/jarname1/input")
+    parser.add_argument("--expected-version", help="Abort unless the packaged JAR embeds this launcher version")
     parser.add_argument("--jar", type=Path, help="Reuse an already built JAR; performs no Gradle invocation")
     parser.add_argument("--skip-signing", action="store_true", help="Do not invoke codesign for macOS bundles")
     parser.add_argument("--finalize-only", action="store_true", help="Only refresh the committed source archive and checksums")
@@ -438,6 +443,8 @@ def main():
     host = homes["macos-arm64"]
     jar = build_jar(args, work, host)
     RELEASE_VERSION = release_version(jar)
+    if args.expected_version and RELEASE_VERSION != args.expected_version:
+        raise RuntimeError(f"Expected launcher {args.expected_version}, found {RELEASE_VERSION}")
     verify_pack_mode(jar, args.embed_pack)
     ico, icns = make_icons(work)
     linked_copy(jar, dist / jar.name)
