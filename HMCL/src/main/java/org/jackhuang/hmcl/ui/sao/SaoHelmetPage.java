@@ -1658,17 +1658,21 @@ public final class SaoHelmetPage extends StackPane {
         refreshTheme(false);
     }
 
-    /// Applies the 外观 choice. When the system has to be asked by a command, a background check asks it off the
-    /// JavaFX thread; the first decision (before the first frame) asks it directly.
+    /// Applies the 外观 choice. When the system has to be asked by a command, the probe always runs off the
+    /// JavaFX thread; an immediate decision uses the last cached system result (or local time) until the probe returns.
     ///
-    /// @param background whether a slow system check may run in the background
+    /// @param background whether the caller only needs an asynchronous update when probing the system
     private void refreshTheme(boolean background) {
         SaoTheme.Mode m = themeMode;
-        if (m != SaoTheme.Mode.SYSTEM || FXUtils.DARK_MODE != null || !background) {
-            setDark(SaoTheme.decide(m, m == SaoTheme.Mode.SYSTEM ? SaoTheme.systemDark() : null, java.time.LocalTime.now()));
+        var darkMode = FXUtils.DARK_MODE;
+        if (m != SaoTheme.Mode.SYSTEM || darkMode != null) {
+            setDark(SaoTheme.decide(m, m == SaoTheme.Mode.SYSTEM ? darkMode.get() : null, java.time.LocalTime.now()));
             return;
         }
-        java.util.concurrent.CompletableFuture.supplyAsync(SaoTheme::systemDark).thenAccept(sys -> Platform.runLater(() -> {
+        if (!background) {
+            setDark(SaoTheme.decide(SaoTheme.Mode.SYSTEM, SaoTheme.cachedSystemDark(), java.time.LocalTime.now()));
+        }
+        SaoTheme.systemDarkAsync().thenAccept(sys -> Platform.runLater(() -> {
             if (themeMode == SaoTheme.Mode.SYSTEM) setDark(SaoTheme.decide(SaoTheme.Mode.SYSTEM, sys, java.time.LocalTime.now()));
         }));
     }

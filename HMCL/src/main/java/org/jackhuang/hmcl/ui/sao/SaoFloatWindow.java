@@ -40,6 +40,10 @@ import javafx.util.Duration;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
 /// A window floating in the space in front of the player, like a window in VR: a pane of lit glass with its
 /// title, standing at a place and depth and turned to face the player, with the grab bar under it that moves it.
 /// Coordinates are the page's design space (1280 x 720 at depth 0); depth grows away from the player.
@@ -77,6 +81,8 @@ final class SaoFloatWindow extends Group {
     private double dragX, dragY;
     /// Where a drag started.
     private double pressX, pressY, pressDX, pressDY;
+    /// Cleanup hooks run once when the window closes or detaches from its scene.
+    private final List<Runnable> onDispose = new ArrayList<>();
 
     /// Builds a window.
     ///
@@ -160,6 +166,7 @@ final class SaoFloatWindow extends Group {
         hoverProperty().addListener((o, a, b) -> hoverChanged());
         held.addListener((o, a, b) -> hoverChanged());
         recede.addListener((o, a, b) -> place());
+        sceneProperty().addListener((o, a, b) -> { if (a != null && b == null) dispose(); });
     }
 
     /// The mouse is over a part of this window drawn outside it (the player's character, drawn over the 3D space
@@ -227,6 +234,32 @@ final class SaoFloatWindow extends Group {
     SaoFloatWindow add(Node... nodes) {
         body.getChildren().addAll(nodes);
         return this;
+    }
+
+    /// Registers cleanup hooks (such as detaching service listeners) to run once when this window closes.
+    ///
+    /// @param hooks cleanup actions to execute on close
+    /// @return this window
+    SaoFloatWindow onClose(Collection<Runnable> hooks) {
+        onDispose.addAll(hooks);
+        return this;
+    }
+
+    /// Registers a single cleanup hook to run once when this window closes.
+    ///
+    /// @param hook cleanup action to execute on close
+    /// @return this window
+    SaoFloatWindow onClose(Runnable hook) {
+        onDispose.add(hook);
+        return this;
+    }
+
+    /// Runs and clears all registered close hooks once.
+    void dispose() {
+        if (onDispose.isEmpty()) return;
+        List<Runnable> hooks = List.copyOf(onDispose);
+        onDispose.clear();
+        for (Runnable hook : hooks) hook.run();
     }
 
     /// Animates the depth and the light of the glass.
@@ -378,6 +411,7 @@ final class SaoFloatWindow extends Group {
     ///
     /// @param done when it is gone
     void close(Runnable done) {
+        dispose();
         if ("boot".equals(STYLE)) {
             // as the windows put themselves away at Link Start: the glass goes, the outline is left, then runs back
             popWith(0.52, s -> {

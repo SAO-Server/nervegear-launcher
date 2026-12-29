@@ -18,21 +18,41 @@
 // NerveGear启动器, a fork of Hello Minecraft! Launcher
 package org.jackhuang.hmcl.ui.sao;
 
+import javafx.application.Platform;
 import org.jackhuang.hmcl.ui.FXUtils;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalTime;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.jackhuang.hmcl.util.logging.Logger.LOG;
 
 /// 外观 (James, 9 Nov: "按跟随系统/时间来定"): which look the screen takes.
 @NotNullByDefault
 public final class SaoTheme {
+    /// Serializes OS dark-mode subprocess probes off the JavaFX thread and off the common ForkJoinPool.
+    private static final ExecutorService PROBE_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "sao-theme-probe");
+        thread.setDaemon(true);
+        return thread;
+    });
+    /// Last probed OS dark-mode value, or null before the first probe completes or when unknown.
+    private static volatile @Nullable Boolean cachedSystemDark;
+    /// Coalesces concurrent background probes into a single OS command execution.
+    private static final AtomicReference<@Nullable CompletableFuture<@Nullable Boolean>> inFlight = new AtomicReference<>();
+    /// Package-private OS probe hook for deterministic unit tests.
+    static volatile Supplier<@Nullable Boolean> osProbe = SaoTheme::querySystemDark;
+
     /// Not instantiable.
     private SaoTheme() {
     }
@@ -91,12 +111,62 @@ public final class SaoTheme {
         };
     }
 
+    /// Returns the last known system dark-mode value immediately without blocking or spawning subprocesses.
+    ///
+    /// @return true when dark, false when light, null when not yet probed or unavailable
+    public static @Nullable Boolean cachedSystemDark() {
+        var darkMode = FXUtils.DARK_MODE;
+        return darkMode != null ? darkMode.get() : cachedSystemDark;
+    }
+
+    /// Probes the system's dark mode on a background daemon thread, coalescing concurrent callers.
+    ///
+    /// @return a future completing with true (dark), false (light), or null (unknown)
+    public static CompletableFuture<@Nullable Boolean> systemDarkAsync() {
+        var darkMode = FXUtils.DARK_MODE;
+        if (darkMode != null) return CompletableFuture.completedFuture(darkMode.get());
+        @Nullable CompletableFuture<@Nullable Boolean> existing = inFlight.get();
+        if (existing != null) return existing;
+        CompletableFuture<@Nullable Boolean> created = new CompletableFuture<>();
+        if (!inFlight.compareAndSet(null, created)) {
+            @Nullable CompletableFuture<@Nullable Boolean> raced = inFlight.get();
+            if (raced != null) return raced;
+        }
+        PROBE_EXECUTOR.execute(() -> {
+            @Nullable Boolean value = null;
+            try {
+                value = osProbe.get();
+                cachedSystemDark = value;
+            } catch (RuntimeException e) {
+                LOG.warning("SAO: could not read the system's dark mode", e);
+            } finally {
+                inFlight.compareAndSet(created, null);
+                created.complete(value);
+            }
+        });
+        return created;
+    }
+
     /// The system's dark mode: JavaFX's own (22 and later) when it has one, otherwise asked of the system
     /// (macOS AppleInterfaceStyle, Windows AppsUseLightTheme, GNOME color-scheme).
+    /// When called on the JavaFX Application Thread without native dark-mode support, this method never blocks;
+    /// it triggers an asynchronous refresh and returns the last cached value.
     ///
     /// @return true when dark, false when light, null when the system does not say
     public static @Nullable Boolean systemDark() {
-        if (FXUtils.DARK_MODE != null) return FXUtils.DARK_MODE.get();
+        var darkMode = FXUtils.DARK_MODE;
+        if (darkMode != null) return darkMode.get();
+        if (Platform.isFxApplicationThread()) {
+            systemDarkAsync();
+            return cachedSystemDark;
+        }
+        @Nullable Boolean value = osProbe.get();
+        cachedSystemDark = value;
+        return value;
+    }
+
+    /// Queries the operating system for its dark-mode preference by running a short-lived subprocess.
+    private static @Nullable Boolean querySystemDark() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         try {
             if (os.contains("mac")) {
@@ -124,6 +194,18 @@ public final class SaoTheme {
         }
     }
 
+    /// Resets cached probe state with a custom probe (tests only).
+    static void resetForTest(Supplier<@Nullable Boolean> probe) {
+        osProbe = probe;
+        cachedSystemDark = null;
+        inFlight.set(null);
+    }
+
+    /// Restores the default OS probe and clears cached state (tests only).
+    static void resetForTest() {
+        resetForTest(SaoTheme::querySystemDark);
+    }
+
     private record Result(int code, String out) {
     }
 
@@ -134,7 +216,9 @@ public final class SaoTheme {
                 p.destroyForcibly();
                 return null;
             }
-            return new Result(p.exitValue(), new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+            try (InputStream input = p.getInputStream()) {
+                return new Result(p.exitValue(), new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            }
         } catch (IOException e) {
             return null;
         } catch (InterruptedException e) {

@@ -176,7 +176,9 @@ final class SaoFriendsApp {
         tabFirst = 0;
         addFirst = false;
         newGroupFirst = false;
-        return new SaoFloatWindow("好友", SaoApps.W, SaoApps.H, () -> { dispose(); close.run(); }).add(body);
+        return new SaoFloatWindow("好友", SaoApps.W, SaoApps.H, () -> { dispose(); close.run(); })
+                .onClose(this::dispose)
+                .add(body);
     }
 
     // ------------------------------------------------------------------ left
