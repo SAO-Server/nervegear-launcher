@@ -186,7 +186,7 @@ class SaoGameLocationTest {
     @Test void failedMoveCannotReplaceMoreRecentProgress() throws Exception {
         Path old = seed(), target = temporary.resolve("unfinished");
         var pointer = new Pointer(old, false);
-        assertThrows(IOException.class, () -> SaoGameLocation.move(old,target,pointer,Files::copy,(done,total)->{}));
+        assertThrows(IOException.class, () -> SaoGameLocation.move(old, target, pointer, Files::copy, (done, total) -> { }));
         Files.writeString(old.resolve(paths().get(0)), "newer");
         assertFalse(SaoGameLocation.owned(target));
         assertThrows(IOException.class, () -> SaoGameLocation.validate(target,old,0,0,NTFS,List.of(),false));

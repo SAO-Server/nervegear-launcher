@@ -336,29 +336,29 @@ class SaoUpdatesTest {
 
     /// The signed identity must be checked before any ZIP parser consumes an untrusted download.
     @Test void identityBeforeArchiveAndNoFailedSnapshot() throws Exception {
-        var release=SaoUpdates.parse(document("0.1","0.1")).pack();
-        Path source=Files.writeString(temporary.resolve("wrong.zip"),"y"), cache=temporary.resolve("cache");
-        assertEquals(SaoUpdates.INVALID_ARCHIVE,assertThrows(IOException.class,
-                ()->SaoUpdates.snapshot(source,release,cache)).getMessage());
-        assertEquals("y",Files.readString(source));
-        if (Files.exists(cache)) try (var entries=Files.list(cache)) { assertTrue(entries.findAny().isEmpty()); }
-        Files.writeString(source,"x");
-        Path copy=SaoUpdates.snapshot(source,1,SHA,cache);
-        Files.writeString(source,"y");
-        assertEquals("x",Files.readString(copy));
-        assertThrows(IOException.class,()->SaoUpdates.snapshot(source,1,SHA,cache));
-        try (var entries=Files.list(cache)) { assertEquals(List.of(copy),entries.toList()); }
+        var release = SaoUpdates.parse(document("0.1", "0.1")).pack();
+        Path source = Files.writeString(temporary.resolve("wrong.zip"), "y"), cache = temporary.resolve("cache");
+        assertEquals(SaoUpdates.INVALID_ARCHIVE, assertThrows(IOException.class,
+                () -> SaoUpdates.snapshot(source, release, cache)).getMessage());
+        assertEquals("y", Files.readString(source));
+        if (Files.exists(cache)) try (var entries = Files.list(cache)) { assertTrue(entries.findAny().isEmpty()); }
+        Files.writeString(source, "x");
+        Path copy = SaoUpdates.snapshot(source, 1, SHA, cache);
+        Files.writeString(source, "y");
+        assertEquals("x", Files.readString(copy));
+        assertThrows(IOException.class, () -> SaoUpdates.snapshot(source, 1, SHA, cache));
+        try (var entries = Files.list(cache)) { assertEquals(List.of(copy), entries.toList()); }
     }
 
     /// Copy only the declared byte count and reject both short and growing sources.
     @Test void exactCopyStopsAtDeclaredSize() throws Exception {
-        for (int length : List.of(0,2,3,4,65537)) {
-            var input=new ByteArrayInputStream(new byte[length]);
-            var output=new ByteArrayOutputStream();
-            if (length==3) SaoUpdates.copyExact(input,output,3);
-            else assertThrows(IOException.class,()->SaoUpdates.copyExact(input,output,3));
-            assertTrue(output.size()<=3);
-            if (length>3) assertEquals(length-4,input.available());
+        for (int length : List.of(0, 2, 3, 4, 65537)) {
+            var input = new ByteArrayInputStream(new byte[length]);
+            var output = new ByteArrayOutputStream();
+            if (length == 3) SaoUpdates.copyExact(input, output, 3);
+            else assertThrows(IOException.class, () -> SaoUpdates.copyExact(input, output, 3));
+            assertTrue(output.size() <= 3);
+            if (length > 3) assertEquals(length - 4, input.available());
         }
     }
 }

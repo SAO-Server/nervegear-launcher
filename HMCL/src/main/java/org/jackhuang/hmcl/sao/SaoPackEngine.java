@@ -23,8 +23,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import org.jetbrains.annotations.Unmodifiable;
 import org.jetbrains.annotations.UnmodifiableView;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.ScheduledExecutorService;
 import org.jackhuang.hmcl.Metadata;
 import org.jackhuang.hmcl.auth.Account;
 import org.jackhuang.hmcl.util.versioning.VersionNumber;
@@ -33,13 +31,11 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.net.URI;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
 import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /// Production SAO screen backend: serialized background installation, incremental updates, repair and launch.
 /// Uses its fixed repository for game data and window inventories, with persisted settings and lazy room transport.
@@ -775,6 +771,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     /// {@inheritDoc}
     @Override public CompletableFuture<Void> oathRename(String name, char[] password) { return oath.rename(name, password); }
 
+    /// {@inheritDoc}
     @Override public boolean oathPremiumOnly() { return oath.premiumOnly(); }
 
     /// Stable live friends list for the ARGUS friends screen.
