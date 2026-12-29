@@ -18,9 +18,11 @@
 // 刀剑神域·誓约 启动器, a fork of Hello Minecraft! Launcher
 package org.jackhuang.hmcl.ui.sao;
 
+import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.collections.WeakListChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -112,6 +114,7 @@ final class SaoApps {
     // ------------------------------------------------------------------ helpers
 
     /// Keeps a column in step with a list: rebuilds its rows whenever the list changes.
+    /// Standalone callers retain the listener weakly so detached views can be reclaimed.
     ///
     /// @param list  the list
     /// @param row   builds one row
@@ -119,6 +122,11 @@ final class SaoApps {
     /// @param <T>   the item type
     /// @return the column
     static <T> VBox live(ObservableList<T> list, Function<T, Node> row, Node empty) {
+        return live(list, row, empty, null);
+    }
+
+    /// Keeps a column in step with a list and optionally registers explicit detachment when a window closes.
+    private static <T> VBox live(ObservableList<T> list, Function<T, Node> row, Node empty, @Nullable List<Runnable> disposers) {
         VBox col = new VBox(6);
         Runnable fill = () -> {
             List<Node> rows = new ArrayList<>();
@@ -131,14 +139,38 @@ final class SaoApps {
             if (rows.isEmpty()) rows.add(empty);
             SaoMotion.list(col, rows);
         };
-        list.addListener((ListChangeListener<T>) c -> fill.run());
+        ListChangeListener<T> listener = c -> fill.run();
+        if (disposers != null) {
+            listen(list, listener, disposers);
+        } else {
+            col.getProperties().put("sao.liveListener", listener);
+            list.addListener(new WeakListChangeListener<>(listener));
+        }
         fill.run();
         return col;
+    }
+
+    /// Attaches a list listener and records its removal for window teardown.
+    private static <T> void listen(ObservableList<T> list, ListChangeListener<T> listener, List<Runnable> disposers) {
+        list.addListener(listener);
+        disposers.add(() -> list.removeListener(listener));
+    }
+
+    /// Attaches a value listener and records its removal for window teardown.
+    private static <T> void listen(ObservableValue<T> value, ChangeListener<T> listener, List<Runnable> disposers) {
+        value.addListener(listener);
+        disposers.add(() -> value.removeListener(listener));
     }
 
     /// Runs again whenever a value changes, and once now.
     private static <T> void follow(ObservableValue<T> v, Runnable r) {
         v.addListener((o, a, b) -> r.run());
+        r.run();
+    }
+
+    /// Runs again whenever a service value changes, once now, and detaches when the window closes.
+    private static <T> void follow(ObservableValue<T> v, Runnable r, List<Runnable> disposers) {
+        listen(v, (o, a, b) -> r.run(), disposers);
         r.run();
     }
 
@@ -198,7 +230,7 @@ final class SaoApps {
 
     /// Settings: memory, the game window, JVM arguments, repair and the game folder.
     /// Shared arbitrary-folder picker and secondary drive shortcuts; all scans and copies run in the backend.
-    private static VBox gameLocation(SaoLauncherService service) {
+    private static VBox gameLocation(SaoLauncherService service, List<Runnable> disposers) {
         Text current = dim(service.gameDataRoot().toString(), 11);
         current.setWrappingWidth(305);
         Text status = dim("", 11); status.setWrappingWidth(305);
@@ -215,7 +247,7 @@ final class SaoApps {
         });
         Runnable refresh = () -> service.gameLocationInfo().thenAccept(info -> javafx.application.Platform.runLater(() -> current.setText(info)));
         refresh.run();
-        service.stepLabel().addListener((o, a, b) -> { if (b.startsWith("正在搬到")) status.setText(b); });
+        listen(service.stepLabel(), (o, a, b) -> { if (b.startsWith("正在搬到")) status.setText(b); }, disposers);
         move.setOnAction(event -> {
             try {
                 Path folder = Path.of(target.getText().strip());
@@ -305,6 +337,7 @@ final class SaoApps {
 
     /// Builds launcher preferences, including the shared game-location editor.
     static SaoFloatWindow settings(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         int max = Math.max(4096, s.systemMemoryMiB());
         Slider memory = new Slider(2048, max, Math.min(max, s.memoryMiB()));
         memory.getStyleClass().add("vr-slider");
@@ -468,7 +501,7 @@ final class SaoApps {
                 betaUpdates,
                 SaoDialogs.exportButton(s),
                 rule(),
-                gameLocation(s),
+                gameLocation(s, disposers),
                 rule(),
                 reusableGames(s),
                 rule(),
@@ -482,7 +515,7 @@ final class SaoApps {
         ScrollPane advanced = scroll(right);
         advanced.setMinHeight(0);
         HBox main = columns(left, column(columnWidth, advanced));
-        VBox confirm = SaoMotion.reveal(uninstallConfirm(s));
+        VBox confirm = SaoMotion.reveal(uninstallConfirm(s, disposers));
         SaoMotion.reveal(main);
         confirm.setVisible(false);
         main.managedProperty().bind(main.visibleProperty());
@@ -498,11 +531,11 @@ final class SaoApps {
             confirm.setVisible(false);
             main.setVisible(true);
         });
-        return new SaoFloatWindow("设置", W, H, close).add(body);
+        return new SaoFloatWindow("设置", W, H, close).onClose(disposers).add(body);
     }
 
     /// The uninstall question, in place of the settings: what goes, keep the saves, cancel or uninstall.
-    private static VBox uninstallConfirm(SaoLauncherService s) {
+    private static VBox uninstallConfirm(SaoLauncherService s, List<Runnable> disposers) {
         boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
         Text title = ink("卸载刀剑神域·誓约", 20);
         SaoUiKit.font(title, 20, true);
@@ -518,6 +551,7 @@ final class SaoApps {
         javafx.animation.Timeline poll = new javafx.animation.Timeline(
                 new javafx.animation.KeyFrame(javafx.util.Duration.millis(500), e -> sizeText.run()));
         poll.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        disposers.add(poll::stop);
         ToggleButton keep = toggle(true);
         Text where = dim("复制到「" + s.keptSavesFolder() + "」", 12);
         where.visibleProperty().bind(keep.selectedProperty());
@@ -557,7 +591,7 @@ final class SaoApps {
             s.uninstall(keep.isSelected());
         });
         // A refusal or a failure comes back as the engine's error: show it and give the buttons back.
-        s.lastError().addListener((o, a, err) -> {
+        listen(s.lastError(), (o, a, err) -> {
             if (!working[0] || err == null) return;
             working[0] = false;
             go.setText("卸载");
@@ -566,7 +600,7 @@ final class SaoApps {
             running.setText(SaoErrorPresentation.describe("卸载未完成", err).inline());
             running.setVisible(true);
             SaoMotion.shake(running);
-        });
+        }, disposers);
         return box;
     }
 
@@ -574,6 +608,7 @@ final class SaoApps {
 
     /// Worlds: the saves with backup and export, and the backups with restore.
     static SaoFloatWindow worlds(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         Text status = dim("", 12);
         status.setWrappingWidth(345);
         VBox saves = live(s.worlds(), w -> {
@@ -590,27 +625,28 @@ final class SaoApps {
             });
             HBox t = tile(thumb(w.icon(), SVG.LANDSCAPE, 40), lines(w.name(), w.mode() + " · " + ago(w.lastPlayed()) + " · " + size(w.sizeBytes())), grow(), backup, export);
             return t;
-        }, empty(SVG.LANDSCAPE, "还没有单人世界"));
+        }, empty(SVG.LANDSCAPE, "还没有单人世界"), disposers);
         VBox backups = live(s.backups(), b -> {
             Button restore = button("恢复");
             restore.setOnAction(e -> report(s.restoreBackup(b), status, "恢复完成", "无法恢复存档", null));
             String world = b.world().getFileName() == null ? "" : b.world().getFileName().toString();
             for (SaoData.World w : s.worlds()) if (w.folder().equals(b.world())) world = w.name();
             return tile(lines(world, ago(b.time()) + " · " + size(b.sizeBytes())), grow(), restore);
-        }, empty(SVG.RESTORE, "还没有备份"));
+        }, empty(SVG.RESTORE, "还没有备份"), disposers);
         Button openSaves = button("打开存档文件夹");
         openSaves.setOnAction(e -> s.openFolder(SaoData.Folder.SAVES));
         Button openBackups = button("打开备份文件夹");
         openBackups.setOnAction(e -> s.openFolder(SaoData.Folder.BACKUPS));
         VBox left = column(400, key("存档"), scroll(saves));
         VBox right = column(236, key("备份"), scroll(backups));
-        return new SaoFloatWindow("世界", W, H, close).add(columns(left, right), footer(openSaves, openBackups, status));
+        return new SaoFloatWindow("世界", W, H, close).onClose(disposers).add(columns(left, right), footer(openSaves, openBackups, status));
     }
 
     // ------------------------------------------------------------------ multiplayer
 
     /// Multiplayer without a server: HMCL's Terracotta room, hosted or joined with a code.
     static SaoFloatWindow multiplayer(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         VBox card = new VBox(12);
         card.setAlignment(Pos.CENTER);
         card.setFillWidth(false);
@@ -674,8 +710,9 @@ final class SaoApps {
                     card.getChildren().addAll(icon(SVG.WARNING, 36), why, retry);
                 }
             }
-        });
+        }, disposers);
         return new SaoFloatWindow("联机", W, H, close)
+                .onClose(disposers)
                 .add(card);
     }
 
@@ -683,6 +720,7 @@ final class SaoApps {
 
     /// Shaders and resource packs, as two tabs; zips dropped on the window are added.
     static SaoFloatWindow packs(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         Text status = dim("", 12);
         status.setWrappingWidth(345);
         ToggleGroup tabs = new ToggleGroup();
@@ -711,7 +749,7 @@ final class SaoApps {
             SaoMotion.list(shaderList, rows);
         };
         refill[0] = fillShaders;
-        s.shaderPacks().addListener((ListChangeListener<SaoData.Pack>) c -> fillShaders.run());
+        listen(s.shaderPacks(), c -> fillShaders.run(), disposers);
         fillShaders.run();
 
         VBox resourceList = live(s.resourcePacks(), p -> {
@@ -723,7 +761,7 @@ final class SaoApps {
                 report(s.setResourcePackEnabled(p, b), status, "", "无法更改资源包状态", () -> { reverting[0] = true; on.setSelected(a); reverting[0] = false; });
             });
             return tile(thumb(p.icon(), SVG.TEXTURE, 36), lines(p.name(), p.description()), grow(), on);
-        }, empty(SVG.TEXTURE, "没有资源包"));
+        }, empty(SVG.TEXTURE, "没有资源包"), disposers);
 
         StackPane body = new StackPane(scroll(shaderList), scroll(resourceList));
         VBox.setVgrow(body, Priority.ALWAYS);
@@ -736,7 +774,7 @@ final class SaoApps {
         tabs.selectToggle(shaders);
         open.setOnAction(e -> s.openFolder(tabs.getSelectedToggle() == resources ? SaoData.Folder.RESOURCES : SaoData.Folder.SHADERS));
         HBox head = new HBox(6, shaders, resources);
-        SaoFloatWindow win = new SaoFloatWindow("光影与资源包", W, H, close).add(head, body, footer(open, status));
+        SaoFloatWindow win = new SaoFloatWindow("光影与资源包", W, H, close).onClose(disposers).add(head, body, footer(open, status));
         win.body.setOnDragOver(e -> {
             if (e.getDragboard().hasFiles()) e.acceptTransferModes(TransferMode.COPY);
             e.consume();
@@ -755,6 +793,7 @@ final class SaoApps {
 
     /// Screenshots: a grid of the game's pictures; one opens with a click.
     static SaoFloatWindow screenshots(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         TilePane grid = new TilePane(8, 8);
         grid.setPrefColumns(4);
         Runnable fill = () -> {
@@ -773,12 +812,12 @@ final class SaoApps {
                 grid.getChildren().add(cell);
             }
         };
-        s.screenshots().addListener((ListChangeListener<Path>) c -> fill.run());
+        listen(s.screenshots(), c -> fill.run(), disposers);
         fill.run();
         Node content = s.screenshots().isEmpty() ? empty(SVG.SCREENSHOT_MONITOR, "游戏里按 F2 截图") : scroll(grid);
         Button open = button("打开截图文件夹");
         open.setOnAction(e -> s.openFolder(SaoData.Folder.SCREENSHOTS));
-        return new SaoFloatWindow("截图 · " + s.screenshots().size(), W, H, close).add(content, footer(open));
+        return new SaoFloatWindow("截图 · " + s.screenshots().size(), W, H, close).onClose(disposers).add(content, footer(open));
     }
 
     // ------------------------------------------------------------------ logs
@@ -830,6 +869,7 @@ final class SaoApps {
 
     /// Logs: HMCL's crash analysis on top when the last run crashed, then the game's log.
     static SaoFloatWindow logs(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         VBox crashBox = new VBox(4);
         crashBox.setMinHeight(0);
         follow(s.lastCrash(), () -> {
@@ -852,7 +892,7 @@ final class SaoApps {
             crashBox.getChildren().addAll(headline, details);
             if (c.graphics()) crashBox.getChildren().addAll(graphicsFixes(s, graphicsStatus), graphicsStatus);
             crashBox.getChildren().add(new HBox(6, report, SaoDialogs.exportButton(s)));
-        });
+        }, disposers);
         VBox lines = new VBox(1);
         Runnable fill = () -> {
             lines.getChildren().clear();
@@ -865,7 +905,7 @@ final class SaoApps {
                 lines.getChildren().add(t);
             }
         };
-        s.gameLog().addListener((ListChangeListener<String>) c -> fill.run());
+        listen(s.gameLog(), c -> fill.run(), disposers);
         fill.run();
         Node logView = s.gameLog().isEmpty() ? empty(SVG.SCRIPT, "游戏运行后这里会显示日志") : scroll(lines);
         logView.getStyleClass().add("vr-console");
@@ -874,7 +914,7 @@ final class SaoApps {
         Button export = SaoDialogs.exportButton(s);
         Button open = button("打开日志文件夹");
         open.setOnAction(e -> s.openFolder(SaoData.Folder.LOGS));
-        return new SaoFloatWindow("日志", W, H, close).add(crashBox, logView,
+        return new SaoFloatWindow("日志", W, H, close).onClose(disposers).add(crashBox, logView,
                 footer(export, open));
     }
 
@@ -882,6 +922,7 @@ final class SaoApps {
 
     /// Java and where downloads come from.
     static SaoFloatWindow java(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         Text status = dim("", 12);
         status.setWrappingWidth(345);
         ToggleGroup pick = new ToggleGroup();
@@ -903,7 +944,7 @@ final class SaoApps {
             SaoMotion.list(list, rows);
         };
         refill[0] = fill;
-        s.javas().addListener((ListChangeListener<SaoData.JavaRuntime>) c -> fill.run());
+        listen(s.javas(), c -> fill.run(), disposers);
         fill.run();
         Button download = button("下载 Java 17");
         download.setOnAction(e -> report(s.downloadJava(), status, "下载完成", "无法下载 Java 17", null));
@@ -947,20 +988,21 @@ final class SaoApps {
         tv.focusedProperty().addListener((o, was, now) -> { if (!now) typed.run(); });
         VBox right = column(246, key("下载源"), new HBox(6, auto, bmcl, official),
                 rule(), row(key("同时下载"), tv), threads);
-        return new SaoFloatWindow("Java 与下载源", W, H, close).add(columns(left, right));
+        return new SaoFloatWindow("Java 与下载源", W, H, close).onClose(disposers).add(columns(left, right));
     }
 
     // ------------------------------------------------------------------ downloads
 
     /// Downloads: what the launcher is fetching now.
     static SaoFloatWindow downloads(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         VBox list = live(s.tasks(), t -> {
             Text pct = sao(t.done() ? "OK" : t.progress() < 0 ? "..." : Math.round(t.progress() * 100) + "%", 13, true);
             String speed = t.done() ? "完成" : t.bytesPerSecond() > 0 ? size(t.bytesPerSecond()) + "/s" : "等待中";
             VBox mid = new VBox(5, row(ink(t.name(), 13.5), dim(speed, 11.5)), bar(560, t.done() ? 1 : t.progress()));
             HBox.setHgrow(mid, Priority.ALWAYS);
             return tile(icon(t.done() ? SVG.CHECK_CIRCLE : SVG.DOWNLOAD, 22), mid, pct);
-        }, empty(SVG.DOWNLOAD, "现在没有下载任务"));
+        }, empty(SVG.DOWNLOAD, "现在没有下载任务"), disposers);
         // The backend's measured install snapshot on top: stage, verified counts, bytes, real speed, every failure.
         VBox summary = new VBox(6);
         Runnable sum = () -> {
@@ -1000,13 +1042,13 @@ final class SaoApps {
                 summary.getChildren().add(details);
             }
         };
-        s.installProgress().addListener((o, a, b) -> sum.run());
+        listen(s.installProgress(), (o, a, b) -> sum.run(), disposers);
         sum.run();
         Text location = dim("安装位置：" + s.gameDataRoot(), 11.5);
         s.gameLocationInfo().thenAccept(info -> javafx.application.Platform.runLater(() ->
                 location.setText("安装位置：" + info.replaceFirst("（游戏数据 [^，]+，", "（"))));
         Button change = button("更换安装位置");
-        VBox picker = gameLocation(s);
+        VBox picker = gameLocation(s, disposers);
         picker.setVisible(false); picker.setManaged(false);
         change.setOnAction(event -> { picker.setVisible(true); picker.setManaged(true); });
         Runnable showChange = () -> {
@@ -1014,8 +1056,8 @@ final class SaoApps {
             boolean needed = error != null && (error.contains("空间不够") || error.contains("找不到") || error.contains("游戏位置"));
             change.setVisible(needed); change.setManaged(needed);
         };
-        s.lastError().addListener((o, a, b) -> showChange.run()); showChange.run();
-        return new SaoFloatWindow("下载", W, H, close).add(scroll(new VBox(6, location, change, picker, summary, list)));
+        listen(s.lastError(), (o, a, b) -> showChange.run(), disposers); showChange.run();
+        return new SaoFloatWindow("下载", W, H, close).onClose(disposers).add(scroll(new VBox(6, location, change, picker, summary, list)));
     }
 
     // ------------------------------------------------------------------ about
@@ -1024,6 +1066,11 @@ final class SaoApps {
     ///
     /// @return the row
     static javafx.scene.layout.FlowPane aboutLinks(SaoLauncherService s) {
+        return aboutLinks(s, null);
+    }
+
+    /// Builds community link buttons, detaching the links listener when a disposer list is provided.
+    private static javafx.scene.layout.FlowPane aboutLinks(SaoLauncherService s, @Nullable List<Runnable> disposers) {
         // Wraps inside the left column (three buttons do not fit on one line there).
         javafx.scene.layout.FlowPane row = new javafx.scene.layout.FlowPane(10, 8);
         row.setAlignment(Pos.CENTER);
@@ -1058,7 +1105,13 @@ final class SaoApps {
             }
             if (row.getChildren().isEmpty()) row.getChildren().setAll(aboutLinks().getChildren());
         };
-        s.links().addListener((ListChangeListener<SaoData.CommunityLink>) c -> fill.run());
+        ListChangeListener<SaoData.CommunityLink> listener = c -> fill.run();
+        if (disposers != null) {
+            listen(s.links(), listener, disposers);
+        } else {
+            row.getProperties().put("sao.linksListener", listener);
+            s.links().addListener(new WeakListChangeListener<>(listener));
+        }
         fill.run();
         s.refreshLinks();
         return row;
@@ -1079,6 +1132,7 @@ final class SaoApps {
 
     /// About: the launcher, HMCL and the licences.
     static SaoFloatWindow about(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         // logo-49 (James, 9 Nov) is near 4:3, so a height bound keeps it a title over the text (old wide one: 250 wide).
         ImageView logo = SaoAssets.logo(240, 170);
         VBox left = column(270, logo,
@@ -1086,7 +1140,7 @@ final class SaoApps {
                 dim("版本 " + Metadata.VERSION + " · " + (s.installedVersion().get() != null
                         ? "整合包 v" + s.installedVersion().get() : "整合包未安装"), 12),
                 dim("刀剑神域·誓约 是免费的非商业整合包。", 12),
-                aboutLinks(s));
+                aboutLinks(s, disposers));
         left.setAlignment(Pos.TOP_CENTER);
         Text hmcl = dim("本启动器基于 Hello Minecraft! Launcher (HMCL) 3.17，"
                 + "Copyright © huangyuhui 及贡献者，按 GNU GPL v3 开源，源代码公开。", 12);
@@ -1106,6 +1160,6 @@ final class SaoApps {
                 lines("JOrbis（音乐解码）", "LGPL 2.0"),
                 lines("SAO UI / SAO Welcome 字体", "免费字体，条款见字体说明"),
                 lines("Terracotta 联机", "随 HMCL 提供"));
-        return new SaoFloatWindow("关于", W, H, close).add(columns(left, right));
+        return new SaoFloatWindow("关于", W, H, close).onClose(disposers).add(columns(left, right));
     }
 }

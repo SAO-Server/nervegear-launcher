@@ -27,7 +27,7 @@ NerveGear 启动器是《刀剑神域：誓约（SAO OATH）》专用的整合�
 mise install
 mise run check   # 运行 Checkstyle、翻译完整性检查与测试源码编译校验
 mise run test    # 运行 JUnit 测试（需要 JavaFX 环境 / xvfb-run 与符号链接权限，CI 全量执行）
-mise run build   # 构建 NerveGear-Launcher-*.jar / .exe / .sh / .deb 与校验文件
+mise run build   # 构建 NerveGear-Launcher-*.jar / .exe / .sh 与校验文件
 ```
 
 等效 Gradle 命令：

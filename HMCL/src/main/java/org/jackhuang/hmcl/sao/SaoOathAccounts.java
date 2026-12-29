@@ -56,6 +56,9 @@ final class SaoOathAccounts implements AutoCloseable {
         /// Returns the original Microsoft session; its access token is used only for Mojang proof and the Microsoft profile API.
         AuthInfo session() throws Exception;
 
+        /// Reuses the linked account if present before obtaining a fresh ownership proof.
+        default AuthInfo session(@Nullable String preferredName) throws Exception { return session(); }
+
         /// Returns a stored identity before network authentication, or null for a new sign-in.
         default @Nullable AuthInfo known() throws Exception { return null; }
 
@@ -95,11 +98,11 @@ final class SaoOathAccounts implements AutoCloseable {
     });
     /// Limits initial/background polling to one scheduled callback per active account.
     private final AtomicBoolean appearancePolling = new AtomicBoolean();
-    /// Owns all HTTP calls and sensitive state transitions.
+    /// Serializes account state transitions and the network operations that depend on them.
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "sao-oath-accounts"); thread.setDaemon(true); return thread;
     });
-    /// Bounded pool for independent, read-only network branches; state application remains serialized.
+    /// Bounded pool for independent requests that never mutate the active account state.
     private final ExecutorService reads = Executors.newFixedThreadPool(5, r -> {
         Thread thread = new Thread(r, "sao-account-read"); thread.setDaemon(true); return thread;
     });
@@ -273,7 +276,11 @@ final class SaoOathAccounts implements AutoCloseable {
 
     /// Invalidates the attempt before any late network response can publish or launch.
     void cancelMicrosoftLink() {
-        synchronized (gate) { generation.incrementAndGet(); clear(); }
+        synchronized (gate) {
+            generation.incrementAndGet();
+            linkFuture = null;
+            clear();
+        }
         publish(this::publishState);
     }
 
@@ -577,8 +584,8 @@ final class SaoOathAccounts implements AutoCloseable {
             linkFuture = attempt;
             attempt.whenComplete((ignored, failure) -> {
                 synchronized (gate) {
-                    if (attempt.isCancelled()) { cancelMicrosoftLink(); return; }
                     if (closed.get() || generation.get() != expected) return;
+                    if (attempt.isCancelled()) { cancelMicrosoftLink(); return; }
                     if (failure == null && currentIdentity == null) return;
                     @Nullable Throwable cause = failure instanceof CompletionException ? failure.getCause() : failure;
                     // Player reports 15 Nov: the panel fell back to the form right after premium-challenge with no
@@ -623,13 +630,34 @@ final class SaoOathAccounts implements AutoCloseable {
                 .thenApply(ignored -> available.get());
     }
 
-    /// Replaces tokens after the server's atomic stable-ID rename and updates an opted-in protected name.
-    CompletableFuture<Void> rename(String name) {
+    /// Whether the account must prove Microsoft ownership instead of supplying a password.
+    boolean premiumOnly() { return premiumOnly; }
+
+    /// Confirms the current credential, then replaces tokens and updates an opted-in protected name.
+    CompletableFuture<Void> rename(String name, char[] supplied) {
+        char @Nullable [] password = supplied.length == 0 ? null : own(supplied);
         long expected = generation.get();
         return submit(() -> {
             Session active = requireSession();
             if (!name.matches("[A-Za-z0-9_]{3,16}")) throw new SaoAccountException("昵称限 3—16 位字母、数字或下划线", "invalidName");
-            JsonObject reply = client.json("POST", "sao/rename", object("name", name), active.access());
+            JsonObject body = object("name", name);
+            JsonObject reply;
+            try {
+                if (premiumOnly) {
+                    SaoData.@Nullable OathAccount state = current;
+                    JsonObject proof = premiumProof(premium.session(state == null ? null : state.premiumName()), expected);
+                    try { body.addProperty("premiumToken", required(proof, "premiumToken")); }
+                    finally { proof.remove("premiumToken"); }
+                } else {
+                    if (password == null) throw new SaoAccountException("请输入当前密码", "missingPassword");
+                    body.addProperty("password", new String(password));
+                }
+                checkGeneration(expected);
+                reply = client.json("POST", "sao/rename", body, active.access());
+            } finally {
+                body.remove("password");
+                body.remove("premiumToken");
+            }
             accept(reply);
             if (!active.id().equalsIgnoreCase(requireSession().id())) { clear(); throw new SaoAccountException("角色信息无效", "invalidResponse"); }
             synchronized (gate) {
@@ -640,7 +668,7 @@ final class SaoOathAccounts implements AutoCloseable {
                 } finally { Arrays.fill(stored.password(), '\0'); }
             }
             refresh();
-        });
+        }, password);
     }
 
     /// Forgets the protected pair before returning, fences pending saves, and asynchronously revokes the old session.
@@ -648,19 +676,28 @@ final class SaoOathAccounts implements AutoCloseable {
         @Nullable Session previous;
         synchronized (gate) {
             if (closed.get() || frozen) { clear(); publish(this::publishState); return; }
-            generation.incrementAndGet(); previous = session; clear(); remembered = null;
+            generation.incrementAndGet();
+            linkFuture = null;
+            previous = session;
+            clear();
+            remembered = null;
             try { credentials.delete(); }
             catch (IOException failure) { errors.accept("清除已保存账号失败，请重试退出"); }
+            if (previous != null) pending.incrementAndGet();
         }
         publish(this::publishState);
-        if (previous != null && !closed.get()) {
-            pending.incrementAndGet();
+        if (previous != null) {
             try {
-                worker.execute(() -> {
-                try { if (previous.root().equals(client.root())) client.json("POST", "authserver/invalidate", object("accessToken", previous.access()), null); }
-                catch (SaoAccountException ignored) { }
-                finally { pending.decrementAndGet(); }
-            }); } catch (RejectedExecutionException ignored) { pending.decrementAndGet(); }
+                // Revocation affects only the captured bearer at its issuing API. A slow server must not queue
+                // the player's next sign-in behind cleanup of a session they have already left.
+                reads.execute(() -> {
+                    try {
+                        client.jsonAt(previous.root(), "POST", "authserver/invalidate",
+                                object("accessToken", previous.access()), null);
+                    } catch (SaoAccountException ignored) { }
+                    finally { pending.decrementAndGet(); }
+                });
+            } catch (RejectedExecutionException ignored) { pending.decrementAndGet(); }
         }
     }
 
@@ -734,10 +771,22 @@ final class SaoOathAccounts implements AutoCloseable {
                     () -> { if (session == prepared) invalidSession(); },
                     (instance, server) -> {
                         if (session != prepared || preparedGeneration != generation.get()) throw new SaoAccountException("请重新登录 ARGUS ID", "invalidSession");
-                        JsonObject ticket = client.json("POST", "sao/launch", new JsonObject(), prepared.access());
+                        JsonObject ticket;
+                        try {
+                            ticket = client.json("POST", "sao/launch", new JsonObject(), prepared.access());
+                        } catch (SaoAccountException failure) {
+                            Logger.LOG.info("ARGUS 进服凭证申请失败");
+                            throw failure;
+                        }
                         try {
                             if (session != prepared || preparedGeneration != generation.get()) throw new SaoAccountException("请重新登录 ARGUS ID", "invalidSession");
-                            return new SaoOathLaunchTicket(launcherRoot, instance, prepared.root().toString(), prepared.id(), server, ticket);
+                            SaoOathLaunchTicket handoff = new SaoOathLaunchTicket(launcherRoot, instance,
+                                    prepared.root().toString(), prepared.id(), server, ticket);
+                            Logger.LOG.info("ARGUS 进服凭证已写入");
+                            return handoff;
+                        } catch (IOException failure) {
+                            Logger.LOG.info("ARGUS 进服凭证写入失败");
+                            throw new SaoAccountException("无法保存进服凭证，请检查整合包目录是否可写", "ticketStorage");
                         }
                         finally { ticket.remove("launchTicket"); }
                     });
