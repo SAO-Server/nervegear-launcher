@@ -44,9 +44,9 @@ source tarball identify the committed corresponding source. `--finalize-only`
 refreshes that archive and all deliverable SHA-256 records after a local commit,
 without rebuilding Java or runtime images. No command pushes or publishes.
 
-Replace only **packaging/icon.png** to change the current launcher icon.
-Windows ICO and macOS ICNS are derived from that source. Its current 256-pixel
-resolution is preserved for Windows and upscaled for larger macOS icon slots.
+Replace **packaging/icon.png** (1024×1024 full-bleed square for Windows ICO and Linux)
+and **packaging/icon-mac.png** (1024×1024 Apple HIG squircle for macOS ICNS; falls back
+to `packaging/icon.png` if omitted) to change the current launcher icon.
 
 The product name is **NerveGear启动器**; the ASCII fallback is **NerveGear Launcher**.
 There is no windows-arm64 bundle. Windows 11 on ARM runs the x64 bundle through
