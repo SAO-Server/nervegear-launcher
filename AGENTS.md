@@ -11,7 +11,7 @@
 - **Toolchain**: Java `17.0.21` configured in [mise.toml](mise.toml) (JavaFX dependencies are resolved automatically by `JavaFXUtils` when using non-JFX JDKs, and CI builds with Liberica JDK 17 `jdk+fx`).
 - **Checks**: `mise run check` -> `./gradlew checkstyle checkTranslations compileTestJava --no-daemon --console=plain`
 - **Tests**: `mise run test` -> `./gradlew test --no-daemon --console=plain` (JavaFX toolkit / `xvfb-run` and symlink support required; full suite runs in [Java CI](.github/workflows/gradle.yml) on Ubuntu).
-- **Full build**: `mise run build` -> `./gradlew build --no-daemon --console=plain` (outputs `HMCL/build/libs/NerveGear-Launcher-*.jar`, `.exe`, `.sh`, `.deb` and checksums).
+- **Full build**: `mise run build` -> `./gradlew build --no-daemon --console=plain` (outputs `HMCL/build/libs/NerveGear-Launcher-*.jar`, `.exe`, `.sh` and checksums).
 - **Headless / off-screen UI tests**: Pass `-Djava.awt.headless=true` (and `xvfb-run --auto-servernum` on Linux CI); test fixtures use `<parent>/<repo>-test-fixtures` and must never touch real player directories.
 
 ## Cross-Repo Handoff & Security Boundaries

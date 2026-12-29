@@ -61,10 +61,3 @@ jobs:
           path: HMCL/build/libs/NerveGear-Launcher-*.sh
           archive: false
           if-no-files-found: error
-      - name: Upload DEB
-        uses: actions/upload-artifact@v7
-        with:
-          name: NerveGear-Launcher-${{ env.SHORT_SHA }}-deb
-          path: HMCL/build/libs/NerveGear-Launcher-*.deb
-          archive: false
-          if-no-files-found: error
