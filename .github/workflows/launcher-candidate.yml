@@ -1,0 +1,89 @@
+name: Launcher candidate
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      draft:
+        type: boolean
+        default: false
+        description: Prepare a new Gitee policy for local signing
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s packaging -p 'test_release_ci.py' -v
+  test:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: liberica
+          java-version: '17'
+          java-package: jdk+fx
+      - run: xvfb-run --auto-servernum ./gradlew test --no-daemon
+        env:
+          JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
+  package:
+    needs: [checks, test]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: liberica
+          java-version: '17'
+          java-package: jdk+fx
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Restore only pinned UI and offline resources
+        env:
+          URL: ${{ secrets.NG_BASELINE_URL }}
+        run: |
+          : "${URL:?Missing NG_BASELINE_URL}"
+          curl --fail --silent --location --proto '=https' --max-time 300 --retry 2 "$URL" -o "$RUNNER_TEMP/baseline.jar"
+          python3 packaging/release_ci.py restore "$RUNNER_TEMP/baseline.jar"
+      - name: Build the checked-in version
+        env:
+          MICROSOFT_AUTH_ID: ${{ secrets.MICROSOFT_AUTH_ID }}
+        run: |
+          : "${MICROSOFT_AUTH_ID:?Missing Microsoft registration}"
+          export GRADLE_USER_HOME="$HOME/.cache/sao-launcher-gradle"
+          ./gradlew --no-daemon :HMCL:jar
+          brew install sevenzip makensis
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --require-hashes -r packaging/dmg-requirements.txt
+          python3 packaging/package.py --output "$RUNNER_TEMP/ng" --jar HMCL/build/libs/NerveGear-Launcher-*.jar
+          python3 packaging/release_ci.py check "$RUNNER_TEMP/ng/dist"
+      - name: Prepare unsigned launcher-only metadata
+        if: inputs.draft
+        run: |
+          git clone --depth 1 --branch master https://gitee.com/xwzho/sao-oath-launcher.git "$RUNNER_TEMP/current"
+          python3 packaging/release_ci.py draft "$RUNNER_TEMP/ng/dist" --previous "$RUNNER_TEMP/current/version.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: launcher-candidate
+          path: |
+            ${{ runner.temp }}/ng/dist/*
+            !${{ runner.temp }}/ng/dist/macos-*/**
+            !${{ runner.temp }}/ng/dist/windows-*/**
+            !${{ runner.temp }}/ng/dist/linux-*/**
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
