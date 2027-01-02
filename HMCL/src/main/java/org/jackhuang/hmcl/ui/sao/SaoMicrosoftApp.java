@@ -79,7 +79,9 @@ final class SaoMicrosoftApp {
         StackPane body = new StackPane();
         VBox.setVgrow(body, Priority.ALWAYS);
         View v = new View(start, body, close, cancel);
-        SaoFloatWindow w = new SaoFloatWindow("Microsoft 正版登录", SaoApps.W, SaoApps.H, v::closeByUser).add(body);
+        SaoFloatWindow w = new SaoFloatWindow("Microsoft 正版登录", SaoApps.W, SaoApps.H, v::closeByUser)
+                .onClose(v::dispose)
+                .add(body);
         v.begin();
         return w;
     }
@@ -110,6 +112,12 @@ final class SaoMicrosoftApp {
             flow = f;
             f.state().addListener(follow);
             show(f.state().get());
+        }
+
+        /// Detaches from the active sign-in flow when the window closes or leaves its scene.
+        void dispose() {
+            @Nullable SaoMicrosoftFlow f = flow;
+            if (f != null) f.state().removeListener(follow);
         }
 
         /// The window's X: the sign-in stops with it.

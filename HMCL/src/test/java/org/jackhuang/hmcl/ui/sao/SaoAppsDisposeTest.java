@@ -20,14 +20,19 @@ package org.jackhuang.hmcl.ui.sao;
 
 import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyDoubleProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyStringProperty;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import org.jackhuang.hmcl.sao.SaoLauncherService;
+import org.jackhuang.hmcl.sao.SaoMicrosoftFlow;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -57,6 +62,8 @@ class SaoAppsDisposeTest {
 
             List<SaoApps.Maker> makers = List.of(
                     SaoApps::settings,
+                    SaoFriendsApp::make,
+                    SaoSkinApp::make,
                     SaoApps::worlds,
                     SaoApps::multiplayer,
                     SaoApps::packs,
@@ -64,7 +71,9 @@ class SaoAppsDisposeTest {
                     SaoApps::logs,
                     SaoApps::java,
                     SaoApps::downloads,
-                    SaoApps::about
+                    SaoApps::about,
+                    (service, close) -> SaoPackApp.make(service, close, SaoPackApp.Mode.PACK),
+                    (service, close) -> SaoPackApp.make(service, close, SaoPackApp.Mode.LAUNCHER)
             );
 
             for (SaoApps.Maker maker : makers) {
@@ -79,6 +88,32 @@ class SaoAppsDisposeTest {
                 });
                 assertEquals(before, activeListeners.get(), "Window leaked service listeners after close");
             }
+
+            // Verify SaoMicrosoftApp detaches its SaoMicrosoftFlow state listener on close without closeByUser().
+            AtomicInteger flowListeners = new AtomicInteger();
+            CountingObjectProperty<SaoMicrosoftFlow.State> flowState = new CountingObjectProperty<>(
+                    new SimpleObjectProperty<>(new SaoMicrosoftFlow.State(
+                            SaoMicrosoftFlow.Kind.STARTING, "", "", "", "", "", "")),
+                    flowListeners);
+            SaoMicrosoftFlow fakeFlow = new SaoMicrosoftFlow() {
+                @Override public ReadOnlyObjectProperty<State> state() {
+                    return flowState;
+                }
+
+                @Override public void openBrowser() { }
+
+                @Override public void useDeviceCode() { }
+
+                @Override public void cancel() { }
+            };
+            SaoFloatWindow msWindow = fx(() -> SaoMicrosoftApp.make(() -> fakeFlow, () -> { }));
+            assertEquals(1, flowListeners.get(), "Expected Microsoft app to listen to flow state");
+            fx(() -> {
+                msWindow.close(() -> { });
+                msWindow.dispose();
+                return null;
+            });
+            assertEquals(0, flowListeners.get(), "Microsoft app leaked flow state listener after close");
         } finally {
             Platform.exit();
         }
@@ -105,6 +140,12 @@ class SaoAppsDisposeTest {
                     }
                     if (result instanceof ReadOnlyStringProperty prop) {
                         return cache.computeIfAbsent(prop, ignored -> new CountingStringProperty(prop, activeListeners));
+                    }
+                    if (result instanceof ReadOnlyDoubleProperty prop) {
+                        return cache.computeIfAbsent(prop, ignored -> new CountingDoubleProperty(prop, activeListeners));
+                    }
+                    if (result instanceof ReadOnlyBooleanProperty prop) {
+                        return cache.computeIfAbsent(prop, ignored -> new CountingBooleanProperty(prop, activeListeners));
                     }
                     if (result instanceof ReadOnlyObjectProperty<?> prop) {
                         return cache.computeIfAbsent(prop, ignored -> new CountingObjectProperty<>(prop, activeListeners));
@@ -179,6 +220,70 @@ class SaoAppsDisposeTest {
         }
 
         @Override public void removeListener(ChangeListener<? super T> listener) {
+            counter.decrementAndGet();
+            super.removeListener(listener);
+        }
+
+        @Override public void addListener(InvalidationListener listener) {
+            counter.incrementAndGet();
+            super.addListener(listener);
+        }
+
+        @Override public void removeListener(InvalidationListener listener) {
+            counter.decrementAndGet();
+            super.removeListener(listener);
+        }
+    }
+
+    /// Tracks listener add/remove counts on a Double property.
+    private static final class CountingDoubleProperty extends SimpleDoubleProperty {
+        /// Shared listener balance counter.
+        private final AtomicInteger counter;
+
+        /// Wraps the initial value of a service double property.
+        private CountingDoubleProperty(ReadOnlyDoubleProperty delegate, AtomicInteger counter) {
+            super(delegate.get());
+            this.counter = counter;
+        }
+
+        @Override public void addListener(ChangeListener<? super Number> listener) {
+            counter.incrementAndGet();
+            super.addListener(listener);
+        }
+
+        @Override public void removeListener(ChangeListener<? super Number> listener) {
+            counter.decrementAndGet();
+            super.removeListener(listener);
+        }
+
+        @Override public void addListener(InvalidationListener listener) {
+            counter.incrementAndGet();
+            super.addListener(listener);
+        }
+
+        @Override public void removeListener(InvalidationListener listener) {
+            counter.decrementAndGet();
+            super.removeListener(listener);
+        }
+    }
+
+    /// Tracks listener add/remove counts on a Boolean property.
+    private static final class CountingBooleanProperty extends SimpleBooleanProperty {
+        /// Shared listener balance counter.
+        private final AtomicInteger counter;
+
+        /// Wraps the initial value of a service boolean property.
+        private CountingBooleanProperty(ReadOnlyBooleanProperty delegate, AtomicInteger counter) {
+            super(delegate.get());
+            this.counter = counter;
+        }
+
+        @Override public void addListener(ChangeListener<? super Boolean> listener) {
+            counter.incrementAndGet();
+            super.addListener(listener);
+        }
+
+        @Override public void removeListener(ChangeListener<? super Boolean> listener) {
             counter.decrementAndGet();
             super.removeListener(listener);
         }

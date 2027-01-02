@@ -21,7 +21,12 @@ package org.jackhuang.hmcl.sao;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Unmodifiable;
 import org.jackhuang.hmcl.util.platform.OperatingSystem;
+
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 /// Shell-free file-manager command construction, including Windows Unicode paths and file selection.
 @NotNullByDefault
@@ -37,5 +42,25 @@ final class SaoDesktopOpen {
             case MACOS -> reveal ? List.of("/usr/bin/open", "-R", path) : List.of("/usr/bin/open", path);
             default -> List.of("xdg-open", path);
         };
+    }
+
+    /// Opens the requested local object with an operating-system handler, without shell interpolation.
+    static void open(Path file, boolean reveal) throws IOException {
+        OperatingSystem os = OperatingSystem.CURRENT_OS;
+        @Unmodifiable List<String> cmd = command(os, file.toAbsolutePath().toString(), reveal,
+                Objects.requireNonNullElse(System.getenv("SystemRoot"), "C:\\Windows"));
+        try {
+            Process process = new ProcessBuilder(cmd)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            // Some desktop handlers remain attached to the viewer. Do not block pack work or close that app.
+            if (process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() != 0) {
+                throw new IOException("无法打开系统文件管理器，请手动前往对应目录。");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("打开文件操作已中断，请重试。", interrupted);
+        }
     }
 }

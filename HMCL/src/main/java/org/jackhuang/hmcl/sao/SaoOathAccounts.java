@@ -916,7 +916,18 @@ final class SaoOathAccounts implements AutoCloseable {
             } catch (SaoAccountException unavailable) {
                 checkGeneration(expected);
                 // A failed source-state read must never authorize a fallback upload into an unknown own slot.
-                if (currentInherited.linked()) currentInherited = new SaoTextureState(true, currentInherited.skinSource(), currentInherited.capeSource(), currentInherited.effectiveSkinSource(), currentInherited.effectiveCapeSource(), currentInherited.images(), currentInherited.lastRefresh(), currentInherited.refreshAfter(), "failed");
+                if (currentInherited.linked()) {
+                    currentInherited = new SaoTextureState(
+                            true,
+                            currentInherited.skinSource(),
+                            currentInherited.capeSource(),
+                            currentInherited.effectiveSkinSource(),
+                            currentInherited.effectiveCapeSource(),
+                            currentInherited.images(),
+                            currentInherited.lastRefresh(),
+                            currentInherited.refreshAfter(),
+                            "failed");
+                }
             }
             microsoftSkinPending = false;
             checkGeneration(expected);
@@ -939,8 +950,23 @@ final class SaoOathAccounts implements AutoCloseable {
 
     /// Refreshes optional appearance support without turning an older service or cosmetic outage into signout.
     private void refreshInheritedState(Session active) {
-        try { currentInherited = client.inheritedTextures(active.root(), active.access()); if (awaitingAppearance(currentInherited)) scheduleAppearancePoll(active); }
-        catch (SaoAccountException unavailable) { if (currentInherited.linked()) currentInherited = new SaoTextureState(true, currentInherited.skinSource(), currentInherited.capeSource(), currentInherited.effectiveSkinSource(), currentInherited.effectiveCapeSource(), currentInherited.images(), currentInherited.lastRefresh(), currentInherited.refreshAfter(), "failed"); }
+        try {
+            currentInherited = client.inheritedTextures(active.root(), active.access());
+            if (awaitingAppearance(currentInherited)) scheduleAppearancePoll(active);
+        } catch (SaoAccountException unavailable) {
+            if (currentInherited.linked()) {
+                currentInherited = new SaoTextureState(
+                        true,
+                        currentInherited.skinSource(),
+                        currentInherited.capeSource(),
+                        currentInherited.effectiveSkinSource(),
+                        currentInherited.effectiveCapeSource(),
+                        currentInherited.images(),
+                        currentInherited.lastRefresh(),
+                        currentInherited.refreshAfter(),
+                        "failed");
+            }
+        }
     }
 
     /// Includes linked accounts whose first initialization task is still queued before a syncing row exists.
@@ -1147,7 +1173,23 @@ final class SaoOathAccounts implements AutoCloseable {
     private void forget() throws IOException { synchronized (gate) { credentials.delete(); remembered = null; } }
 
     /// Drops all ephemeral account/texture state without deleting an explicitly remembered password.
-    private void clear() { premiumEntries = List.of(); visibleEntries = libraryEntries; currentIdentity = null; currentLinking = SaoOathLinking.idle(); microsoftSkinPending = false; microsoftSkin = null; currentInherited = SaoTextureState.empty(); friends.session(null); session = null; current = null; currentCard = null; skin = null; slim = false; premiumOnly = false; profileCache = null; }
+    private void clear() {
+        premiumEntries = List.of();
+        visibleEntries = libraryEntries;
+        currentIdentity = null;
+        currentLinking = SaoOathLinking.idle();
+        microsoftSkinPending = false;
+        microsoftSkin = null;
+        currentInherited = SaoTextureState.empty();
+        friends.session(null);
+        session = null;
+        current = null;
+        currentCard = null;
+        skin = null;
+        slim = false;
+        premiumOnly = false;
+        profileCache = null;
+    }
 
     /// Invalidates state from a launch-token check and publishes the signout.
     private void invalidSession() { clear(); publish(this::publishState); }

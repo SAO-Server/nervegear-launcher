@@ -210,8 +210,9 @@ public final class SaoTheme {
     }
 
     private static @Nullable Result run(String... command) {
+        @Nullable Process p = null;
         try {
-            Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+            p = new ProcessBuilder(command).redirectErrorStream(true).start();
             if (!p.waitFor(2, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 return null;
@@ -222,8 +223,20 @@ public final class SaoTheme {
         } catch (IOException e) {
             return null;
         } catch (InterruptedException e) {
+            if (p != null) p.destroyForcibly();
             Thread.currentThread().interrupt();
             return null;
+        } finally {
+            if (p != null) {
+                try {
+                    p.getInputStream().close();
+                } catch (IOException ignore) {
+                }
+                try {
+                    p.getOutputStream().close();
+                } catch (IOException ignore) {
+                }
+            }
         }
     }
 }

@@ -121,6 +121,8 @@ class SaoOathSecurityTest {
 
     /// The agent provider restores damaged local bytes exclusively from the pinned bundled release.
     @Test void bundledAgentIsExactAndRepairsWithoutDownload() throws Exception {
+        assertNotNull(SaoOathInjector.class.getResource("/assets/authlib-injector-1.2.8.jar"));
+        assertNull(SaoOathInjector.class.getResource("/assets/sao/auth/authlib-injector-1.2.8.jar"));
         SaoOathInjector provider = new SaoOathInjector(temporary);
         Path agent = provider.getArtifactInfo().location();
         assertEquals("1.2.8", provider.getArtifactInfo().version());

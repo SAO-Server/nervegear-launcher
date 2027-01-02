@@ -74,8 +74,10 @@ final class SaoAccountApp {
     static SaoFloatWindow make(SaoLauncherService s, Runnable close, Page first) {
         StackPane pages = new StackPane();
         VBox.setVgrow(pages, Priority.ALWAYS);
-        SaoFloatWindow w = new SaoFloatWindow("ARGUS ID", SaoApps.W, SaoApps.H, close).add(pages);
         Nav nav = new Nav(s, pages, close);
+        SaoFloatWindow w = new SaoFloatWindow("ARGUS ID", SaoApps.W, SaoApps.H, close)
+                .onClose(nav::dispose)
+                .add(pages);
         nav.go(first);
         return w;
     }
@@ -85,6 +87,7 @@ final class SaoAccountApp {
         private final SaoLauncherService s;
         private final StackPane pages;
         private final Runnable close;
+        private @Nullable Timeline activeTimer;
 
         Nav(SaoLauncherService s, StackPane pages, Runnable close) {
             this.s = s;
@@ -92,7 +95,15 @@ final class SaoAccountApp {
             this.close = close;
         }
 
+        void dispose() {
+            if (activeTimer != null) {
+                activeTimer.stop();
+                activeTimer = null;
+            }
+        }
+
         void go(Page p) {
+            dispose();
             Node n = switch (p) {
                 case REGISTER -> register();
                 case VERIFY -> verify();
@@ -181,6 +192,10 @@ final class SaoAccountApp {
                 resend.setDisable(wait[0] > 0);
             }));
             tick.setCycleCount(60);
+            activeTimer = tick;
+            resend.sceneProperty().addListener((o, previous, scene) -> {
+                if (previous != null && scene == null) tick.stop();
+            });
             Runnable startWait = () -> {
                 wait[0] = 60;
                 resend.setDisable(true);

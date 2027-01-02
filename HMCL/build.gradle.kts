@@ -416,6 +416,8 @@ val argusGameAgent = tasks.register<ShadowJar>("argusGameAgent") {
 }
 
 tasks.processResources {
+    // Both HMCL Accounts and SaoOathInjector load the single Maven-embedded /assets/authlib-injector-*.jar.
+    exclude("assets/sao/auth/authlib-injector-*.jar")
     into("assets/legal") {
         from(rootProject.file("LICENSE"))
     }
