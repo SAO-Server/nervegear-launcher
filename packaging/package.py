@@ -193,10 +193,11 @@ def verify_pack_mode(jar, embed_pack):
 
 
 def make_icons(work):
-    """Derive every platform icon from the single replaceable PNG source."""
+    """Derive Windows/Linux icons from icon.png and macOS ICNS from icon-mac.png (falling back to icon.png)."""
     root = work / "icons"
     root.mkdir(exist_ok=True)
     png = HERE / "icon.png"
+    mac_png = HERE / "icon-mac.png" if (HERE / "icon-mac.png").is_file() else png
     data = png.read_bytes()
     ico = root / "launcher.ico"
     width, height = struct.unpack_from(">II", data, 16)
@@ -211,7 +212,7 @@ def make_icons(work):
     for size in (16, 32, 128, 256, 512):
         for scale in (1, 2):
             destination = iconset / f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
-            run(["sips", "-z", str(size * scale), str(size * scale), png, "--out", destination])
+            run(["sips", "-z", str(size * scale), str(size * scale), mac_png, "--out", destination])
     icns = root / "launcher.icns"
     # PNG-backed ICNS chunks avoid iconutil's image-service sandbox dependency.
     chunks = []
