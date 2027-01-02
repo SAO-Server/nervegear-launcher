@@ -505,11 +505,16 @@ public final class SaoHelmetPage extends StackPane {
         });
     }
 
-    /// The installed engine, or a stand-in installed now.
-    private static SaoLauncherService serviceOrFake() {
+    /// The installed engine, or a stand-in installed only when explicitly opted in via `-Dsao.allowFakeService=true`.
+    static SaoLauncherService serviceOrFake() {
         try {
             return SaoLauncherService.get();
         } catch (IllegalStateException e) {
+            if (!Boolean.getBoolean("sao.allowFakeService")) {
+                org.jackhuang.hmcl.util.logging.Logger.LOG.warning(
+                        "SaoLauncherService is not installed; refusing SaoFakeService fallback without -Dsao.allowFakeService=true");
+                throw e;
+            }
             SaoFakeService fake = new SaoFakeService();
             SaoServices.install(fake);
             return fake;
@@ -1759,11 +1764,18 @@ public final class SaoHelmetPage extends StackPane {
         }
         @Nullable String after = System.getProperty("sao.debugIconify");
         if (after != null) {
-            PauseTransition p = new PauseTransition(Duration.seconds(Double.parseDouble(after)));
-            p.setOnFinished(e -> {
-                if (getScene() != null && getScene().getWindow() instanceof javafx.stage.Stage st) st.setIconified(true);
-            });
-            p.play();
+            try {
+                double seconds = Double.parseDouble(after);
+                if (Double.isFinite(seconds) && seconds >= 0) {
+                    PauseTransition p = new PauseTransition(Duration.seconds(seconds));
+                    p.setOnFinished(e -> {
+                        if (getScene() != null && getScene().getWindow() instanceof javafx.stage.Stage st) st.setIconified(true);
+                    });
+                    p.play();
+                }
+            } catch (NumberFormatException ignored) {
+                org.jackhuang.hmcl.util.logging.Logger.LOG.warning("Ignoring invalid sao.debugIconify value");
+            }
         }
     }
 

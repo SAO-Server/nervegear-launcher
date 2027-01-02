@@ -98,8 +98,9 @@ final class SaoOathLaunchAccount extends AuthlibInjectorAccount {
             return new InjectedAuth(new AuthInfo(full.getUsername(), full.getUUID(), gameToken, full.getUserType(), full.getUserProperties()),
                     artifact, api, metadata, gameDns);
         } catch (SaoAccountException failure) {
-            // A transport outage or rate limit rejects this attempt, but does not revoke the issuing session.
-            if (!SaoOathAccounts.transientFailure(failure) && !"gameTokenUnavailable".equals(failure.code())) invalid.run();
+            // A transport outage, rate limit, or recoverable account state rejects this attempt without revoking the session.
+            if (!SaoOathAccounts.transientFailure(failure) && !"gameTokenUnavailable".equals(failure.code())
+                    && !"needVerify".equals(failure.code()) && !"mustRename".equals(failure.code())) invalid.run();
             throw new AuthenticationException(failure.getMessage());
         }
     }

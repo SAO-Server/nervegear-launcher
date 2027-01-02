@@ -164,6 +164,80 @@ class SaoAccountHttpTest {
         } finally { server.stop(0); }
     }
 
+    /// Structured sao-auth reasonCodes and Chinese server messages map to stable launcher codes without leaking raw text.
+    @Test void structuredReasonCodesAndChineseMessagesMapCleanly() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger status = new AtomicInteger(403);
+        AtomicReference<String> payload = new AtomicReference<>("{}");
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] bytes = payload.get().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status.get(), bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            SaoAccountClient client = new SaoAccountClient(() -> root(server), () -> "zh_cn");
+
+            // /sao/launch emailUnverified (generic ForbiddenOperationException + Chinese errorMessage + reasonCode)
+            status.set(403);
+            payload.set("{\"error\":\"ForbiddenOperationException\",\"errorMessage\":\"账号未验证，请先在启动器里验证邮箱\",\"reasonCode\":\"emailUnverified\"}");
+            SaoAccountException unverified = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/launch", new JsonObject(), null));
+            assertEquals("needVerify", unverified.code());
+
+            // /sao/premium/link premiumAlreadyLinked (HTTP 400 + IllegalArgumentException + reasonCode)
+            status.set(400);
+            payload.set("{\"error\":\"IllegalArgumentException\",\"errorMessage\":\"正版账号已绑定其他角色，请在启动器检查账号\",\"reasonCode\":\"premiumAlreadyLinked\"}");
+            SaoAccountException linked = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/premium/link", new JsonObject(), null));
+            assertEquals("premiumLinked", linked.code());
+
+            // /sao/premium/complete invalidPremiumProof (HTTP 403 + ForbiddenOperationException + reasonCode)
+            status.set(403);
+            payload.set("{\"error\":\"ForbiddenOperationException\",\"errorMessage\":\"正版验证已失效，请在启动器重新验证\",\"reasonCode\":\"invalidPremiumProof\"}");
+            SaoAccountException proof = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/premium/complete", new JsonObject(), null));
+            assertEquals("invalidPremiumProof", proof.code());
+
+            // Explicit error code (wrongPassword) keeps priority over generic reasonCode (invalidCredentials)
+            status.set(403);
+            payload.set("{\"error\":\"wrongPassword\",\"errorMessage\":\"账号或密码不正确\",\"reasonCode\":\"invalidCredentials\"}");
+            SaoAccountException wrongPw = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/email", new JsonObject(), null));
+            assertEquals("wrongPassword", wrongPw.code());
+
+            // Chinese verification/recovery code expired message on /sao/verify and /sao/reset
+            status.set(403);
+            payload.set("{\"error\":\"ForbiddenOperationException\",\"errorMessage\":\"验证码无效或已过期，请重新获取后再试。\"}");
+            SaoAccountException verifyCode = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/verify", new JsonObject(), null));
+            assertEquals("invalidCode", verifyCode.code());
+            assertTrue(verifyCode.getMessage().contains("验证码"));
+
+            SaoAccountException resetCode = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/reset", new JsonObject(), null));
+            assertEquals("invalidCode", resetCode.code());
+            assertTrue(resetCode.getMessage().contains("恢复密钥"));
+
+            // Null JSON field in `error` does not abort parsing `reasonCode`
+            status.set(403);
+            payload.set("{\"error\":null,\"errorMessage\":\"raw-secret-text\",\"reasonCode\":\"accountLocked\"}");
+            SaoAccountException locked = assertThrows(SaoAccountException.class,
+                    () -> client.json("POST", "sao/login", new JsonObject(), null));
+            assertEquals("accountLocked", locked.code());
+            assertFalse(locked.getMessage().contains("raw-secret-text"));
+
+            // sessionExpired maps to invalidCredentials so SaoOathAccounts.refreshRevoked() continues to recognize it
+            status.set(403);
+            payload.set("{\"error\":\"ForbiddenOperationException\",\"errorMessage\":\"登录会话已失效，请在启动器重新登录\",\"reasonCode\":\"sessionExpired\"}");
+            SaoAccountException expired = assertThrows(SaoAccountException.class,
+                    () -> client.json("GET", "sao/account", null, null));
+            assertEquals("invalidCredentials", expired.code());
+        } finally { server.stop(0); }
+    }
+
     /// Headers alone cannot satisfy the request deadline while a response body remains stalled.
     @Test void stalledBodyHasTotalDeadline() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
