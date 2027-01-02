@@ -790,49 +790,59 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     @Override public CompletableFuture<Void> addFriend(String name) { return oath.friends.operation("request",SaoFriends.object("name",name)).thenApply(value -> null); }
 
     /// Accepts or declines only an incoming request.
-    @Override public CompletableFuture<Void> answerFriend(String name,boolean accept) { var body = SaoFriends.object("name",name);body.addProperty("accept",accept); return oath.friends.operation("answer",body).thenApply(value -> null); }
+    @Override public CompletableFuture<Void> answerFriend(String name, boolean accept) {
+        return oath.friends.answerFriend(name, accept);
+    }
 
     /// Ends the friendship and its direct conversation.
-    @Override public CompletableFuture<Void> removeFriend(String name) { return oath.friends.operation("remove",SaoFriends.object("name",name)).thenApply(value -> null); }
+    @Override public CompletableFuture<Void> removeFriend(String name) { return oath.friends.operation("remove", SaoFriends.object("name", name)).thenApply(value -> null); }
 
     /// Blocks requests and messages from the named player.
-    @Override public CompletableFuture<Void> blockPlayer(String name) { return oath.friends.operation("block",SaoFriends.object("name",name)).thenApply(value -> null); }
+    @Override public CompletableFuture<Void> blockPlayer(String name) { return oath.friends.operation("block", SaoFriends.object("name", name)).thenApply(value -> null); }
 
     /// Resolves the server's unique direct conversation for a current friend.
-    @Override public CompletableFuture<String> directChat(String name) { return oath.friends.operation("direct",SaoFriends.object("name",name)).thenApply(value -> value.get("id").getAsString()); }
+    @Override public CompletableFuture<String> directChat(String name) { return oath.friends.operation("direct", SaoFriends.object("name", name)).thenApply(value -> value.get("id").getAsString()); }
 
     /// Creates an invitation-only ARGUS group from current friends.
-    @Override public CompletableFuture<String> createGroup(String title,List<String> members) { var body = SaoFriends.object("title",title);var names = new com.google.gson.JsonArray();members.forEach(names::add);body.add("members",names); return oath.friends.operation("group",body).thenApply(value -> value.get("id").getAsString()); }
+    @Override public CompletableFuture<String> createGroup(String title, List<String> members) {
+        return oath.friends.createGroup(title, members);
+    }
 
     /// Adds the caller's friends to a group without exposing pre-invitation history.
-    @Override public CompletableFuture<Void> inviteToGroup(String id,List<String> members) { var body = SaoFriends.object("chat",id);var names = new com.google.gson.JsonArray();members.forEach(names::add);body.add("members",names); return oath.friends.operation("invite",body).thenApply(value -> null); }
+    @Override public CompletableFuture<Void> inviteToGroup(String id, List<String> members) {
+        return oath.friends.inviteToGroup(id, members);
+    }
 
     /// Leaves an ARGUS group, deleting it if this was the last member.
-    @Override public CompletableFuture<Void> leaveGroup(String id) { return oath.friends.operation("leave",SaoFriends.object("chat",id)).thenApply(value -> null); }
+    @Override public CompletableFuture<Void> leaveGroup(String id) { return oath.friends.operation("leave", SaoFriends.object("chat", id)).thenApply(value -> null); }
 
     /// Shows pending immediately and reconciles the server-assigned message ID after delivery.
-    @Override public CompletableFuture<Void> sendMessage(String id,String text) { return oath.friends.send(id,text); }
+    @Override public CompletableFuture<Void> sendMessage(String id, String text) { return oath.friends.send(id, text); }
 
     /// Sends a reply with the authoritative same-chat source ID.
-    @Override public CompletableFuture<Void> sendMessage(String id,String text,long replyTo) { return oath.friends.send(id,text,replyTo,false); }
+    @Override public CompletableFuture<Void> sendMessage(String id, String text, long replyTo) { return oath.friends.send(id, text, replyTo, false); }
 
     /// Sends a presence-derived Link Start invitation.
-    @Override public CompletableFuture<Void> sendPlayInvite(String id) { return oath.friends.send(id,"",0,true); }
+    @Override public CompletableFuture<Void> sendPlayInvite(String id) { return oath.friends.send(id, "", 0, true); }
 
     /// Resolves a validated destination, leaving the actual launch to the screen's explicit action.
-    @Override public CompletableFuture<String> acceptInvite(SaoData.ChatMessage message) { return oath.friends.acceptInvite(message,knownServers()); }
+    @Override public CompletableFuture<String> acceptInvite(SaoData.ChatMessage message) { return oath.friends.acceptInvite(message, knownServers()); }
 
     /// Erases one own message and refreshes its stable observable list.
-    @Override public CompletableFuture<Void> recallMessage(SaoData.ChatMessage message) { var body = SaoFriends.object("chat",message.chat());body.addProperty("message",message.id()); return oath.friends.operation("recall",body).thenApply(v -> null); }
+    @Override public CompletableFuture<Void> recallMessage(SaoData.ChatMessage message) {
+        return oath.friends.recallMessage(message);
+    }
 
     /// Emits locally coalesced ephemeral typing.
     @Override public CompletableFuture<Void> typing(String id) { return oath.friends.typing(id); }
 
     /// Persists the current user's conversation flags.
-    @Override public CompletableFuture<Void> setChatPreferences(String id,boolean muted,boolean pinned) { var body = SaoFriends.object("chat",id);body.addProperty("muted",muted);body.addProperty("pinned",pinned); return oath.friends.operation("preferences",body).thenApply(v -> null); }
+    @Override public CompletableFuture<Void> setChatPreferences(String id, boolean muted, boolean pinned) {
+        return oath.friends.setChatPreferences(id, muted, pinned);
+    }
 
     /// Persists a private friend remark without renaming the friend.
-    @Override public CompletableFuture<Void> setFriendRemark(String name,String remark) { return oath.friends.operation("remark",SaoFriends.object("name",name,"remark",remark)).thenApply(v -> null); }
+    @Override public CompletableFuture<Void> setFriendRemark(String name, String remark) { return oath.friends.operation("remark", SaoFriends.object("name", name, "remark", remark)).thenApply(v -> null); }
 
     /// Searches retained visible text independently of history/read/delivery state.
     @Override public CompletableFuture<@org.jetbrains.annotations.Unmodifiable List<SaoData.ChatMessage>> searchMessages(String text,String chat,int limit) { return oath.friends.search(text,chat,limit); }
@@ -1466,73 +1476,19 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
         refreshJava(); return javasView;
     }
 
-    /// The game's graphics card, the discrete one first; null when HMCL's hardware probe finds none.
-    private static org.jackhuang.hmcl.util.platform.hardware.@Nullable GraphicsCard gameCard() {
-        @Nullable List<org.jackhuang.hmcl.util.platform.hardware.GraphicsCard> cards = org.jackhuang.hmcl.util.platform.SystemInfo.getGraphicsCards();
-        if (cards == null || cards.isEmpty()) return null;
-        for (var card : cards)
-            if (card.getType() == org.jackhuang.hmcl.util.platform.hardware.GraphicsCard.Type.Discrete) return card;
-        return cards.get(0);
-    }
-
     /// {@inheritDoc}
     @Override public CompletableFuture<@Nullable String> graphicsVendor() {
-        return CompletableFuture.supplyAsync(() -> {
-            var card = gameCard();
-            if (card == null) return null;
-            String name = (card.getVendor() == null ? "" : card.getVendor().toString()) + " " + card.getName();
-            String n = name.toLowerCase(java.util.Locale.ROOT);
-            if (n.contains("nvidia") || n.contains("geforce") || n.contains("quadro")) return "NVIDIA";
-            if (n.contains("amd") || n.contains("radeon") || n.contains("ati ")) return "AMD";
-            if (n.contains("intel")) return "Intel";
-            return null;
-        });
+        return SaoGraphicsSupport.graphicsVendor();
     }
 
     /// {@inheritDoc}
     @Override public boolean canPreferDiscreteGpu() {
-        if (org.jackhuang.hmcl.util.platform.OperatingSystem.CURRENT_OS != org.jackhuang.hmcl.util.platform.OperatingSystem.WINDOWS) return false;
-        @Nullable List<org.jackhuang.hmcl.util.platform.hardware.GraphicsCard> cards = org.jackhuang.hmcl.util.platform.SystemInfo.getGraphicsCards();
-        return cards != null && cards.stream().anyMatch(c -> c.getType() == org.jackhuang.hmcl.util.platform.hardware.GraphicsCard.Type.Discrete);
+        return SaoGraphicsSupport.canPreferDiscreteGpu();
     }
 
     /// {@inheritDoc}
     @Override public CompletableFuture<Void> preferDiscreteGpu() {
-        if (org.jackhuang.hmcl.util.platform.OperatingSystem.CURRENT_OS != org.jackhuang.hmcl.util.platform.OperatingSystem.WINDOWS)
-            return CompletableFuture.failedFuture(new IOException("只在 Windows 上可用"));
-        return CompletableFuture.runAsync(() -> {
-            java.util.Set<Path> binaries = new java.util.LinkedHashSet<>();
-            @Nullable Path picked = java();
-            if (picked != null) binaries.add(picked);
-            try {
-                for (org.jackhuang.hmcl.java.JavaRuntime runtime : game.availableJava()) binaries.add(runtime.getBinary());
-            } catch (Exception unavailable) {
-                org.jackhuang.hmcl.util.logging.Logger.LOG.warning("Discrete GPU preference: Java list unavailable", unavailable);
-            }
-            java.util.Set<Path> targets = new java.util.LinkedHashSet<>();
-            for (Path binary : binaries) {
-                Path bin = binary.toAbsolutePath().getParent();
-                if (bin == null) continue;
-                for (String exe : new String[]{"java.exe", "javaw.exe"})
-                    if (Files.isRegularFile(bin.resolve(exe))) targets.add(bin.resolve(exe));
-            }
-            if (targets.isEmpty()) throw new java.util.concurrent.CompletionException(new IOException("没找到游戏用的 Java"));
-            for (Path exe : targets) {
-                try {
-                    // GpuPreference=2 is "high performance", the value Windows' own Graphics settings page writes.
-                    Process p = new ProcessBuilder("reg", "add", "HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences",
-                            "/v", exe.toString(), "/t", "REG_SZ", "/d", "GpuPreference=2;", "/f").redirectErrorStream(true).start();
-                    p.getInputStream().readAllBytes();
-                    if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS) || p.exitValue() != 0)
-                        throw new IOException("reg add exit " + (p.isAlive() ? "timeout" : p.exitValue()));
-                } catch (IOException | InterruptedException failed) {
-                    if (failed instanceof InterruptedException) Thread.currentThread().interrupt();
-                    org.jackhuang.hmcl.util.logging.Logger.LOG.warning("Discrete GPU preference failed for " + exe, failed);
-                    throw new java.util.concurrent.CompletionException(new IOException("设置独显失败"));
-                }
-            }
-            org.jackhuang.hmcl.util.logging.Logger.LOG.info("Discrete GPU preference set for " + targets.size() + " Java executables");
-        });
+        return SaoGraphicsSupport.preferDiscreteGpu(this::java, game);
     }
 
     /// Resolves portable runtime choices against this data root; missing legacy paths fall back to Java discovery.
@@ -1651,7 +1607,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
         SaoInstanceFiles selected = files;
         desktopWorker.execute(() -> {
             @Nullable Path directory = null;
-            try { directory = selected.folder(folder); Files.createDirectories(directory); openExternal(directory, false); }
+            try { directory = selected.folder(folder); Files.createDirectories(directory); SaoDesktopOpen.open(directory, false); }
             catch (IOException failure) {
                 windowFailure("打开文件夹失败", failure);
                 if (directory != null) org.jackhuang.hmcl.ui.sao.SaoDialogs.folderFailure(directory);
@@ -1663,7 +1619,7 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
     @Override public void openFile(Path file) {
         if (closed.get() || uninstalling.get()) return;
         desktopWorker.execute(() -> {
-            try { openExternal(file, true); }
+            try { SaoDesktopOpen.open(file, true); }
             catch (IOException failure) {
                 windowFailure("打开文件夹失败", failure);
                 org.jackhuang.hmcl.ui.sao.SaoDialogs.folderFailure(file);
@@ -1842,18 +1798,6 @@ public final class SaoPackEngine implements SaoLauncherService, AutoCloseable {
                     value -> publish(() -> { if (!closed.get() && roomGeneration.get() == generation) room.set(value); }),
                     message -> publish(() -> { if (!closed.get() && roomGeneration.get() == generation) error.set(message); }), this::recordTask);
         }
-    }
-
-    /// Opens the requested local object with an operating-system handler, without shell interpolation.
-    private static void openExternal(Path file, boolean reveal) throws IOException {
-        org.jackhuang.hmcl.util.platform.OperatingSystem os = org.jackhuang.hmcl.util.platform.OperatingSystem.CURRENT_OS;
-        @Unmodifiable List<String> command = SaoDesktopOpen.command(os, file.toAbsolutePath().toString(), reveal,
-                Objects.requireNonNullElse(System.getenv("SystemRoot"), "C:\\Windows"));
-        try {
-            Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            // Some desktop handlers remain attached to the viewer. Do not block pack work or close that app.
-            if (process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() != 0) throw new IOException("无法打开系统文件管理器，请手动前往对应目录。");
-        } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IOException("打开文件操作已中断，请重试。", interrupted); }
     }
 
     /// Reports a window error without pretending that an installed pack has become broken.

@@ -440,10 +440,15 @@ final class SaoPackApp {
         // While the window is up the backend watches Downloads; closing it stops that and drops the half-done quick
         // updates (the backend's contract: they gather only while the prompt is open).
         @Nullable SaoPackDownloadWatch downloadWatch = pack ? new SaoPackDownloadWatch(s) : null;
-        win.parentProperty().addListener((o, a, b) -> {
-            if (b != null) return;
+        java.util.concurrent.atomic.AtomicBoolean disposed = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable cleanup = () -> {
+            if (!disposed.compareAndSet(false, true)) return;
             for (Observable x : watched) x.removeListener(on);
             if (downloadWatch != null) downloadWatch.close();
+        };
+        win.onClose(cleanup);
+        win.parentProperty().addListener((o, a, b) -> {
+            if (a != null && b == null) cleanup.run();
         });
         RESULT.set(null);
         refresh.run();

@@ -126,7 +126,7 @@ final class SaoApps {
     }
 
     /// Keeps a column in step with a list and optionally registers explicit detachment when a window closes.
-    private static <T> VBox live(ObservableList<T> list, Function<T, Node> row, Node empty, @Nullable List<Runnable> disposers) {
+    static <T> VBox live(ObservableList<T> list, Function<T, Node> row, Node empty, @Nullable List<Runnable> disposers) {
         VBox col = new VBox(6);
         Runnable fill = () -> {
             List<Node> rows = new ArrayList<>();
@@ -151,13 +151,13 @@ final class SaoApps {
     }
 
     /// Attaches a list listener and records its removal for window teardown.
-    private static <T> void listen(ObservableList<T> list, ListChangeListener<T> listener, List<Runnable> disposers) {
+    static <T> void listen(ObservableList<T> list, ListChangeListener<T> listener, List<Runnable> disposers) {
         list.addListener(listener);
         disposers.add(() -> list.removeListener(listener));
     }
 
     /// Attaches a value listener and records its removal for window teardown.
-    private static <T> void listen(ObservableValue<T> value, ChangeListener<T> listener, List<Runnable> disposers) {
+    static <T> void listen(ObservableValue<T> value, ChangeListener<T> listener, List<Runnable> disposers) {
         value.addListener(listener);
         disposers.add(() -> value.removeListener(listener));
     }
@@ -732,6 +732,7 @@ final class SaoApps {
         VBox shaderList = new VBox(6);
         Runnable[] refill = new Runnable[1];
         Runnable fillShaders = () -> {
+            pick.getToggles().clear();
             List<Node> rows = new ArrayList<>();
             ToggleButton none = chip("使用", pick);
             none.setOnAction(e -> report(s.setShader(null), status, "", "无法关闭光影", refill[0]));
@@ -749,6 +750,7 @@ final class SaoApps {
             SaoMotion.list(shaderList, rows);
         };
         refill[0] = fillShaders;
+        disposers.add(() -> pick.getToggles().clear());
         listen(s.shaderPacks(), c -> fillShaders.run(), disposers);
         fillShaders.run();
 
@@ -929,6 +931,7 @@ final class SaoApps {
         VBox list = new VBox(6);
         Runnable[] refill = new Runnable[1];
         Runnable fill = () -> {
+            pick.getToggles().clear();
             List<Node> rows = new ArrayList<>();
             ToggleButton auto = chip("自动", pick);
             auto.setSelected(s.java() == null);
@@ -944,6 +947,7 @@ final class SaoApps {
             SaoMotion.list(list, rows);
         };
         refill[0] = fill;
+        disposers.add(() -> pick.getToggles().clear());
         listen(s.javas(), c -> fill.run(), disposers);
         fill.run();
         Button download = button("下载 Java 17");

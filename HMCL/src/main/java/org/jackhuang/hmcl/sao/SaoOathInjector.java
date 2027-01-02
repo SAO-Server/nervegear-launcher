@@ -49,7 +49,7 @@ final class SaoOathInjector implements AuthlibInjectorArtifactProvider {
         if (!Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS) || !valid(destination)) {
             Files.createDirectories(destination.getParent());
             Path temporary = Files.createTempFile(destination.getParent(), "agent-", ".tmp");
-            try (@Nullable InputStream bundled = SaoOathInjector.class.getResourceAsStream("/assets/sao/auth/authlib-injector-1.2.8.jar")) {
+            try (@Nullable InputStream bundled = SaoOathInjector.class.getResourceAsStream("/assets/authlib-injector-1.2.8.jar")) {
                 if (bundled == null) throw new IOException("启动器缺少账号验证组件");
                 Files.copy(bundled, temporary, StandardCopyOption.REPLACE_EXISTING);
                 if (!valid(temporary)) throw new IOException("账号验证组件校验失败");

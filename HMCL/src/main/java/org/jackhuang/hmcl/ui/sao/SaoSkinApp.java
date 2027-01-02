@@ -76,7 +76,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 
 import static org.jackhuang.hmcl.ui.sao.SaoUiKit.*;
@@ -101,6 +103,7 @@ final class SaoSkinApp {
     /// 编辑, in a large editor over the whole helmet (James, 8 Nov: "只有编辑的时候才呼出编辑皮肤的界面吧，打开库的话只是左边3d面板
     /// 右边皮肤库，然后编辑页面大点（可以覆盖头盔）").
     static SaoFloatWindow make(SaoLauncherService s, Runnable close) {
+        List<Runnable> disposers = new ArrayList<>();
         Editor view = new Editor(330, 318, false);
         @Nullable Path start = s.oathSkin() != null ? s.oathSkin() : s.skin();
         view.load(start == null ? TexturesLoader.getDefaultSkinImage() : new Image(start.toUri().toString()), s.skinSlim());
@@ -127,6 +130,9 @@ final class SaoSkinApp {
         });
         edit.setOnAction(e -> openEdit.run());
         forceEdit = openEdit;
+        disposers.add(() -> {
+            if (forceEdit == openEdit) forceEdit = () -> { };
+        });
         Button apply = accent("穿上");
         apply.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(apply, Priority.ALWAYS);
@@ -168,7 +174,7 @@ final class SaoSkinApp {
             syncPremium.setManaged(premium);
         };
         premiumOnly.run();
-        s.oathAccount().addListener((o, was, now) -> premiumOnly.run());
+        SaoApps.listen(s.oathAccount(), (o, was, now) -> premiumOnly.run(), disposers);
         syncPremium.setOnAction(e -> {
             syncPremium.setDisable(true);
             status.setText("正在从 Microsoft 同步…");
@@ -213,7 +219,7 @@ final class SaoSkinApp {
             }
         });
         VBox library = SaoApps.live(s.savedSkins(), k -> libraryRow(s, view, k, arms, slim, classic, status),
-                empty(SVG.CHECKROOM, "还没有皮肤"));
+                empty(SVG.CHECKROOM, "还没有皮肤"), disposers);
         Button importPng = button("导入");
         importPng.setOnAction(e -> {
             FileChooser c = new FileChooser();
@@ -262,7 +268,7 @@ final class SaoSkinApp {
 
         HBox body = new HBox(16, left, line(), right);
         VBox.setVgrow(body, Priority.ALWAYS);
-        return new SaoFloatWindow("皮肤", SaoApps.W, SKIN_H, close).add(body);
+        return new SaoFloatWindow("皮肤", SaoApps.W, SKIN_H, close).onClose(disposers).add(body);
     }
 
     /// The skin window's height: the 3D view, the arm chips and 编辑 / 穿上 one under the other.
