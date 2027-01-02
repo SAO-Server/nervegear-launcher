@@ -315,7 +315,7 @@ final class SaoAccountClient {
         return "account-http";
     }
 
-    /// Translates only known messages; arbitrary server/provider text and submitted fields never reach the screen.
+    /// Translates only known codes and curated messages; arbitrary server/provider text never reaches the screen.
     private static SaoAccountException mapped(int status, byte[] bytes, String route) {
         if (route.endsWith("/sao/pow") && (status == 404 || status == 405 || status == 501))
             return new SaoAccountException("账号服务暂不支持操作验证", "powUnavailable");
@@ -324,16 +324,62 @@ final class SaoAccountClient {
             return new SaoAccountException("账号服务暂不支持游戏凭证，请等待服务更新后重试", "gameTokenUnavailable");
         String message = "";
         String code = "";
+        String reasonCode = "";
         long waitSeconds = 0;
         try {
             JsonObject error = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (error.has("error")) code = error.get("error").getAsString();
-            if (error.has("errorMessage")) message = error.get("errorMessage").getAsString();
-            if (error.has("waitSeconds")) waitSeconds = Math.max(0, Math.min(300, error.get("waitSeconds").getAsLong()));
+            code = jsonString(error, "error");
+            reasonCode = jsonString(error, "reasonCode");
+            message = jsonString(error, "errorMessage");
+            waitSeconds = Math.max(0, Math.min(300, jsonLong(error, "waitSeconds")));
         }
         catch (RuntimeException ignored) { }
-        if (code.equals("textureRefreshLimited")) return new SaoAccountException("操作太频繁，请 " + Math.max(1, (waitSeconds + 59) / 60) + " 分钟后再试", code);
-        @Nullable SaoAccountException known = switch (code) {
+        @Nullable SaoAccountException known = knownCode(code, waitSeconds);
+        if (known != null) return known;
+        @Nullable SaoAccountException byReason = knownReasonCode(reasonCode, route);
+        if (byReason != null) return byReason;
+        if (status == 429) return new SaoAccountException("请求太频繁，稍后再试", "rateLimited");
+        if (status >= 500) return new SaoAccountException("账号服务暂时无法处理请求。请稍后重试。", "unavailable", TransportReason.HTTP);
+        return switch (message) {
+            case "Email verification required.", "账号未验证，请先在启动器里验证邮箱" ->
+                new SaoAccountException("此操作需要已验证的邮箱。请先完成邮箱验证。", "needVerify");
+            case "Confirmation expired.", "验证码无效或已过期，请重新获取后再试。" -> new SaoAccountException(
+                    route.endsWith("/sao/reset") || route.endsWith("/sao/email/undo")
+                            ? "恢复密钥或验证码无效。请核对对应操作的邮件。"
+                            : "验证码错误或已过期。请检查邮件中的最新验证码。",
+                    "invalidCode");
+            case "Name reserved.", "该游戏昵称受保护，请更换其他昵称。" -> new SaoAccountException("这个名字暂不可用", "reservedName");
+            case "Destination already registered.", "该游戏昵称已被使用，请更换其他昵称。" -> new SaoAccountException("这个名字已被注册", "nameTaken");
+            case "Console approval required for account move." -> new SaoAccountException("账号迁移请加 QQ 群 1104279677 联系管理员。", "approvalRequired");
+            case "上传的图片不是有效的 PNG 外观文件，请检查尺寸与格式。" ->
+                new SaoAccountException("上传的图片不是有效的 PNG 外观文件，请检查尺寸与格式。", "invalidTexture");
+            // This response can mean any of the submitted fields were rejected.
+            case "Invalid request.", "请求参数无效，请检查后重试。" ->
+                new SaoAccountException("账号服务未接受填写的内容。请检查表单后重新提交。", "badRequest");
+            default -> status == 401 || status == 403 ? rejectedCredentials(route)
+                    : new SaoAccountException("请求失败，请重试或加 QQ 群 1104279677 反馈。", "badRequest");
+        };
+    }
+
+    /// Reads an optional string field without failing when other error fields are null or structured.
+    private static String jsonString(JsonObject object, String key) {
+        if (!object.has(key) || !object.get(key).isJsonPrimitive()) return "";
+        try { return object.get(key).getAsString(); }
+        catch (RuntimeException ignored) { return ""; }
+    }
+
+    /// Reads an optional integer wait hint without failing on non-numeric payloads.
+    private static long jsonLong(JsonObject object, String key) {
+        if (!object.has(key) || !object.get(key).isJsonPrimitive()) return 0;
+        try { return object.get(key).getAsLong(); }
+        catch (RuntimeException ignored) { return 0; }
+    }
+
+    /// Maps explicit business `error` codes returned by sao-auth.
+    private static @Nullable SaoAccountException knownCode(String code, long waitSeconds) {
+        if (code.equals("textureRefreshLimited"))
+            return new SaoAccountException("操作太频繁，请 " + Math.max(1, (waitSeconds + 59) / 60) + " 分钟后再试", code);
+        return switch (code) {
             case "powRequired" -> new SaoAccountException("当前启动器无法完成账号验证。请更新启动器后重试。", code);
             case "powInvalid" -> new SaoAccountException("账号操作未通过安全验证。请重新提交。", code);
             case "powExpired" -> new SaoAccountException("账号操作的安全验证已过期。请重新提交。", code);
@@ -391,23 +437,39 @@ final class SaoAccountClient {
             case "invalidTicket" -> new SaoAccountException("当前进服凭证无效，请返回启动器重新点击「Link Start」。", "invalidTicket");
             default -> null;
         };
-        if (known != null) return known;
-        if (status == 429) return new SaoAccountException("请求太频繁，稍后再试", "rateLimited");
-        if (status >= 500) return new SaoAccountException("账号服务暂时无法处理请求。请稍后重试。", "unavailable", TransportReason.HTTP);
-        return switch (message) {
-            case "Email verification required." -> new SaoAccountException("此操作需要已验证的邮箱。请先完成邮箱验证。", "needVerify");
-            case "Confirmation expired." -> new SaoAccountException(
-                    route.endsWith("/sao/reset") || route.endsWith("/sao/email/undo")
-                            ? "恢复密钥或验证码无效。请核对对应操作的邮件。"
-                            : "验证码错误或已过期。请检查邮件中的最新验证码。",
-                    "invalidCode");
-            case "Name reserved." -> new SaoAccountException("这个名字暂不可用", "reservedName");
-            case "Destination already registered." -> new SaoAccountException("这个名字已被注册", "nameTaken");
-            case "Console approval required for account move." -> new SaoAccountException("账号迁移请加 QQ 群 1104279677 联系管理员。", "approvalRequired");
-            // This response can mean any of the submitted fields were rejected.
-            case "Invalid request." -> new SaoAccountException("账号服务未接受填写的内容。请检查表单后重新提交。", "badRequest");
-            default -> status == 401 || status == 403 ? rejectedCredentials(route)
-                    : new SaoAccountException("请求失败，请重试或加 QQ 群 1104279677 反馈。", "badRequest");
+    }
+
+    /// Maps structured `reasonCode` values emitted by sao-auth `LoginFailure` when `error` is a generic Yggdrasil type.
+    private static @Nullable SaoAccountException knownReasonCode(String reasonCode, String route) {
+        return switch (reasonCode) {
+            case "emailUnverified" -> new SaoAccountException("此操作需要已验证的邮箱。请先完成邮箱验证。", "needVerify");
+            case "premiumAlreadyLinked", "premiumLinked" ->
+                new SaoAccountException("此 Microsoft 账号已绑定其他 ARGUS ID。请用该 ID 登录。", "premiumLinked");
+            case "invalidPremiumProof" ->
+                new SaoAccountException("Microsoft 登录验证未通过。请重新登录 Microsoft 后再试。", "invalidPremiumProof");
+            case "mustRename" -> new SaoAccountException("昵称已被正版玩家使用，请在启动器里更换昵称", "mustRename");
+            case "accountOnline" -> new SaoAccountException("请先退出游戏再改昵称", "accountOnline");
+            case "reservedName" -> new SaoAccountException("这个昵称暂不可用", "reservedName");
+            case "nameTaken" -> new SaoAccountException("这个昵称已被占用", "nameTaken");
+            case "invalidName" -> new SaoAccountException("昵称限 3—16 位字母、数字或下划线", "invalidName");
+            case "rateLimited" -> new SaoAccountException("请求太频繁，稍后再试", "rateLimited");
+            case "launchRequired" -> new SaoAccountException("请从启动器点击「Link Start」进入游戏", "launchRequired");
+            case "launchInvalid", "launchAccountMismatch", "launchExpired", "launchUsed", "launchTimeout", "invalidTicket" ->
+                new SaoAccountException("当前进服凭证无效，请返回启动器重新点击「Link Start」。", "invalidTicket");
+            case "accountLocked" -> new SaoAccountException("登录已暂时锁定，请稍后再试。", "accountLocked");
+            case "accountReclaimed" -> new SaoAccountException("角色暂不可用，请在启动器恢复角色。", "accountReclaimed");
+            case "nameCase" -> new SaoAccountException("昵称大小写不符，请检查大小写后重新登录。", "nameCase");
+            case "banned" -> new SaoAccountException("账号已被封禁，请加 QQ 群 1104279677 联系管理员。", "banned");
+            case "ipBanned" -> new SaoAccountException("当前网络已被封禁，请加 QQ 群 1104279677 联系管理员。", "ipBanned");
+            case "notWhitelisted" -> new SaoAccountException("账号不在白名单中，请加 QQ 群 1104279677 联系管理员。", "notWhitelisted");
+            case "migrationMoving" -> new SaoAccountException("角色正在转移，请稍后重试。", "migrationMoving");
+            case "authUnavailable" ->
+                new SaoAccountException("账号服务暂时无法处理请求。请稍后重试。", "unavailable", TransportReason.HTTP);
+            case "invalidRequest" ->
+                new SaoAccountException("账号服务未接受填写的内容。请检查表单后重新提交。", "badRequest");
+            case "invalidCredentials", "sessionMissing", "sessionExpired", "sessionUsed", "sessionIpMismatch", "sessionChanged" ->
+                rejectedCredentials(route);
+            default -> null;
         };
     }
 
